@@ -1,0 +1,41 @@
+{
+  "name": "@pcattori/spex",
+  "private": true,
+  "bin": {
+    "spex": "./dist/cli.mjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./dist/index.mjs",
+    "./markdown": "./dist/markdown.mjs",
+    "./typescript": "./dist/typescript.mjs",
+    "./vitest": "./dist/vitest.mjs"
+  },
+  "dependencies": {
+    "oxc-parser": "0.162.0"
+  },
+  "devDependencies": {
+    "@tsconfig/strictest": "2.0.9",
+    "@types/node": "26.6.12",
+    "vite-plus": "1.10.0",
+    "vitest": "5.1.2"
+  },
+  "peerDependencies": {
+    "vitest": "^5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    }
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "26"
+    }
+  },
+  "packageManager": "pnpm@12.29.0"
+}

@@ -1,0 +1,91 @@
+import { readFileSync } from "node:fs";
+
+import { parseSync, Visitor, type Comment, type Program } from "oxc-parser";
+
+/** A TSDoc comment's prose, as paragraphs, and its tags by name. */
+export interface Doc {
+  description?: string;
+  tags: Map<string, string>;
+}
+
+/** A parsed TypeScript file whose nodes can be looked up with their TSDoc. */
+export interface Source {
+  program: Program;
+  /** The TSDoc directly above the node starting at `offset`. */
+  docAt: (offset: number) => Doc | undefined;
+  /** The start of the innermost statement around a 1-based line and column. */
+  statementAt: (line: number, column: number) => number | undefined;
+}
+
+export function parse(file: string): Source {
+  const text = readFileSync(file, "utf8");
+  const { program, comments, errors } = parseSync(file, text);
+  if (errors.length > 0) {
+    throw new Error(`${file}: ${errors.map((error) => error.message).join("; ")}`);
+  }
+  const docs = comments.filter(
+    (comment) => comment.type === "Block" && comment.value.startsWith("*"),
+  );
+  const statements: { start: number; end: number }[] = [];
+  // Visited in source order, so each statement comes after the ones around it.
+  new Visitor({
+    ExpressionStatement({ start, end }) {
+      statements.push({ start, end });
+    },
+  }).visit(program);
+  const lineStarts = [0, ...Array.from(text.matchAll(/\n/gu), (match) => match.index + 1)];
+
+  return {
+    program,
+    docAt(offset) {
+      const comment = docs.findLast((candidate) => candidate.end <= offset);
+      return comment && text.slice(comment.end, offset).trim() === ""
+        ? parseDoc(comment)
+        : undefined;
+    },
+    statementAt(line, column) {
+      const offset = (lineStarts[line - 1] ?? 0) + column - 1;
+      return statements.findLast(({ start, end }) => start <= offset && offset < end)?.start;
+    },
+  };
+}
+
+function parseDoc(comment: Comment): Doc {
+  const lines = comment.value
+    .slice(1)
+    .split("\n")
+    .map((line) => line.replace(/^\s*(?:\*\s?)?/u, "").trimEnd());
+  const tags = new Map<string, string>();
+  const prose: string[] = [];
+  let tag: string | undefined;
+  for (const line of lines) {
+    const match = /^@(\w+)\s*(.*)$/u.exec(line);
+    if (match) {
+      tag = match[1] ?? "";
+      tags.set(tag, match[2] ?? "");
+    } else if (tag === undefined) {
+      prose.push(line);
+    } else if (line !== "") {
+      tags.set(tag, `${tags.get(tag)} ${line}`.trim());
+    }
+  }
+  const description = paragraphs(prose);
+  return description ? { description, tags } : { tags };
+}
+
+/** Joins wrapped lines, keeping blank lines as paragraph breaks. */
+export function paragraphs(lines: string[]): string | undefined {
+  const text = lines
+    .join("\n")
+    .split(/\n\s*\n/u)
+    .map((paragraph) =>
+      paragraph
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .join(" "),
+    )
+    .filter(Boolean)
+    .join("\n\n");
+  return text || undefined;
+}
