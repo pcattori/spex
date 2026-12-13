@@ -1,3 +1,5 @@
+import * as Schema from "effect/Schema";
+
 /** A service's spec, independent of where it was read from or how it's shown. */
 export interface Spec {
   terms?: Term[];
@@ -6,10 +8,18 @@ export interface Spec {
 }
 
 /** Where each section of a package's spec comes from. */
-export interface Config {
-  terms?: Adapter<Term[]>;
-  capabilities?: Adapter<Capability[]>;
-  limits?: Adapter<Rule[]>;
+export const Config = Schema.Struct({
+  terms: adapter<Term[]>(),
+  capabilities: adapter<Capability[]>(),
+  limits: adapter<Rule[]>(),
+});
+
+export type Config = typeof Config.Type;
+
+function adapter<T>() {
+  return Schema.declare((value): value is Adapter<T> => typeof value === "function", {
+    expected: "an adapter function",
+  }).pipe(Schema.optionalKey, Schema.mutableKey);
 }
 
 /** Reads one section of a spec from the package at `root`. */

@@ -42,18 +42,20 @@ export function limits(file: string): Adapter<Rule[]> {
   };
 }
 
-let batch: { root: string; files: Set<string>; trees: Promise<Map<string, Node[]>> } | undefined;
+const batches = new Map<string, { files: Set<string>; trees: Promise<Map<string, Node[]>> }>();
 
 // Starting Vitest is the slow part, so files asked for in the same tick are collected together.
 function tree(root: string, file: string): Promise<Node[]> {
   const absolute = path.resolve(root, file);
-  if (batch?.root !== root) {
+  let batch = batches.get(root);
+  if (!batch) {
     const files = new Set<string>();
     const trees = Promise.resolve().then(() => {
-      batch = undefined;
+      batches.delete(root);
       return collect(root, [...files]);
     });
-    batch = { root, files, trees };
+    batch = { files, trees };
+    batches.set(root, batch);
   }
   batch.files.add(absolute);
   return batch.trees.then((trees) => trees.get(absolute) ?? []);
