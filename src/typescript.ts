@@ -1,12 +1,12 @@
 import path from "node:path";
 
 import type { Adapter, AdapterContext, Term } from "./core/model.ts";
-import { parse } from "./core/source.ts";
+import { parse, spexTags } from "./core/source.ts";
 
 /**
  * Reads every export of a domain module as a term. The name comes from the
- * identifier (`KeyAlgorithmSlot` is "Key Algorithm Slot") unless `@name` gives
- * one, the definition from its TSDoc, and `@avoid` lists competing names. A
+ * identifier (`KeyAlgorithmSlot` is "Key Algorithm Slot") unless `@spexName` gives
+ * one, the definition from its TSDoc, and `@spexAvoid` lists competing names. A
  * schema and its inferred type share a name, so they're one term.
  */
 export function terms(file: string): Adapter<Term[]> {
@@ -59,11 +59,10 @@ function readTerms(file: string, context?: AdapterContext): Term[] {
     }
     if (doc) documented.add(identifier.name);
     if (byIdentifier.has(identifier.name) && !doc) continue;
-    const avoid = doc?.tags.get("avoid");
     const term = {
-      name: doc?.tags.get("name") ?? words(identifier.name),
+      name: words(identifier.name),
       definition: doc?.description ?? "",
-      ...(avoid === undefined ? {} : { avoid }),
+      ...spexTags(doc, context, location, "term"),
     };
     context?.locate(term, location);
     byIdentifier.set(identifier.name, term);

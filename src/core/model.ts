@@ -1,20 +1,24 @@
 import * as Schema from "effect/Schema";
 
-const name = Schema.mutableKey(Schema.String);
 const prose = Schema.String.pipe(Schema.optionalKey, Schema.mutableKey);
+const named = { name: Schema.mutableKey(Schema.String), key: prose };
 const todo = Schema.Literal(true).pipe(Schema.optionalKey, Schema.mutableKey);
 
-const Term = Schema.Struct({ name, definition: Schema.mutableKey(Schema.String), avoid: prose });
-const Example = Schema.Struct({ name, todo });
+const Term = Schema.Struct({
+  ...named,
+  definition: Schema.mutableKey(Schema.String),
+  avoid: prose,
+});
+const Example = Schema.Struct({ ...named, todo });
 const Rule = Schema.Struct({
-  name,
+  ...named,
   description: prose,
   examples: Schema.Array(Example).pipe(Schema.mutable, Schema.mutableKey),
   todo,
   until: prose,
 });
 const Capability = Schema.Struct({
-  name,
+  ...named,
   description: prose,
   rules: Schema.Array(Rule).pipe(Schema.mutable, Schema.mutableKey),
 });

@@ -4,8 +4,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import ts from "dedent";
+import dedent from "dedent";
 import { expect, onTestFinished, test } from "vitest";
+
+const ts = dedent;
+const diff = dedent;
 
 function project(config: string) {
   const root = mkdtempSync(path.join(tmpdir(), "spex-"));
@@ -196,7 +199,7 @@ test("diff reports each invalid baseline field separately with its path", () => 
 
 test("check validates selected sections and scopes duplicates to siblings", () => {
   const root = project(ts`
-    const rule = { name: "Available", examples: [{ name: "Today" }] };
+    const rule = { name: "Available", key: "availability", examples: [{ name: "Today" }] };
     export default {
       capabilities: () => ["Buy", "Borrow"].map(name => ({ name, rules: [rule] })),
       limits: () => [{ name: " ", examples: [{ name: "x" }, { name: "x" }] }],
@@ -207,6 +210,28 @@ test("check validates selected sections and scopes duplicates to siblings", () =
   expect(result.status).toBe(1);
   expect(result.stderr).toContain("spex/empty-name");
   expect(result.stderr).toContain("spex/duplicate-name");
+});
+
+test("check reports unknown Spex tags on terms without policing other tags", () => {
+  const root = project(ts`
+    import { terms } from "${pathToFileURL(path.resolve("src/typescript.ts")).href}";
+    export default { terms: terms("domain.ts") };
+  `);
+  writeFileSync(
+    path.join(root, "domain.ts"),
+    ts`
+      /**
+       * A book.
+       * @spexNmae Novel
+       * @see Author
+       */
+      export type Book = string;
+    `,
+  );
+  const result = spex(root, "check");
+  expect(result.status).toBe(1);
+  expect(result.stderr).toMatch(/domain.ts:6:1.*@spexNmae.*spex\/unknown-tag/);
+  expect(result.stderr).not.toContain("@see");
 });
 
 test("check reports skipped, misplaced, and duplicate Vitest tasks at their declarations", () => {
@@ -226,8 +251,18 @@ test("check reports skipped, misplaced, and duplicate Vitest tasks at their decl
           describe("extra suite", () => { test.todo("example"); });
         });
         test.todo("A card is required");
-        /** @until Tomorrow */
+        /** @spexUntil Tomorrow */
         test.todo("Books only");
+        /** @spexKey */
+        test.todo("Blank key");
+        /** @spexKey Books only */
+        test.todo("Conflicting key");
+        describe("Renewals", () => {
+          /** @spexKye example */
+          test.todo("A renewal");
+        });
+        /** @spexName Wrong place */
+        test.todo("Author required");
       });
     `,
   );
@@ -238,6 +273,10 @@ test("check reports skipped, misplaced, and duplicate Vitest tasks at their decl
   expect(result.stderr).toMatch(/books.test.ts:6:\d+.*vitest\/unexpected-suite/);
   expect(result.stderr).toMatch(/books.test.ts:8:\d+.*spex\/duplicate-name/);
   expect(result.stderr).toMatch(/books.test.ts:10:\d+.*spex\/unexpected-until/);
+  expect(result.stderr).toMatch(/books.test.ts:12:\d+.*spex\/empty-key/);
+  expect(result.stderr).toMatch(/books.test.ts:14:\d+.*Books only.*spex\/duplicate-key/);
+  expect(result.stderr).toMatch(/books.test.ts:17:\d+.*@spexKye.*spex\/unknown-tag/);
+  expect(result.stderr).toMatch(/books.test.ts:20:\d+.*@spexName.*spex\/unexpected-tag/);
 });
 
 test("diff requires a baseline and never compares an ambiguous current spec", () => {
@@ -255,7 +294,116 @@ test("diff requires a baseline and never compares an ambiguous current spec", ()
   }
 });
 
-test("diff treats a renamed rule as a removal and an addition", () => {
+test("Vitest nesting determines rules and examples, not their titles", () => {
+  const root = project(ts`
+    import { capabilities } from "${pathToFileURL(path.resolve("src/vitest.ts")).href}";
+    export default { capabilities: capabilities("books.test.ts") };
+  `);
+  symlinkSync(path.resolve("node_modules"), path.join(root, "node_modules"), "junction");
+  writeFileSync(
+    path.join(root, "books.test.ts"),
+    ts`
+      import { describe, test } from "vitest";
+      describe("Borrow", () => {
+        describe("Limits", () => {
+          test("Two books per person", () => {});
+        });
+        test.each(["print", "digital"])("A card is required (%s)", () => {});
+      });
+    `,
+  );
+  const result = spex(root);
+  expect(result.status, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout).capabilities).toEqual([
+    {
+      name: "Borrow",
+      rules: [
+        { name: "Limits", examples: [{ name: "Two books per person" }] },
+        { name: "A card is required (print)", examples: [] },
+        { name: "A card is required (digital)", examples: [] },
+      ],
+    },
+  ]);
+});
+
+test("diff matches keyed Vitest items without repeating unchanged examples", () => {
+  const root = project(ts`
+    import { capabilities } from "${pathToFileURL(path.resolve("src/vitest.ts")).href}";
+    export default { capabilities: capabilities("books.test.ts") };
+  `);
+  symlinkSync(path.resolve("node_modules"), path.join(root, "node_modules"), "junction");
+  writeFileSync(
+    path.join(root, "books.test.ts"),
+    ts`
+      import { describe, test } from "vitest";
+      /** @spexKey borrow */
+      describe("Borrow a book", () => {
+        /**
+         * Starts at checkout.
+         * @spexKey duration
+         * @until Ignored
+         */
+        describe("Three weeks", () => {
+          /** @spexKey renewal */
+          test("Renewable", () => {});
+        });
+      });
+    `,
+  );
+  const rule = {
+    name: "Two weeks",
+    key: "duration",
+    description: "Starts at checkout.",
+    examples: [{ name: "Renewable", key: "renewal" }],
+  };
+  const capabilities = [{ name: "Borrow a book", key: "borrow", rules: [rule] }];
+  writeFileSync(path.join(root, "base.json"), JSON.stringify({ capabilities }));
+  const result = spex(root, "diff", "base.json");
+  expect(result.status, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout)).toEqual([
+    {
+      kind: "modified",
+      path: ["capabilities", "borrow", "rules", "duration"],
+      before: { name: "Two weeks" },
+      after: { name: "Three weeks" },
+    },
+  ]);
+  expect(spex(root, "diff", "base.json", "--format", "md").stdout.trimEnd()).toBe(diff`
+    \`\`\`diff
+    @@ capabilities › borrow › rules › duration @@
+    - name: Two weeks
+    + name: Three weeks
+    \`\`\`
+  `);
+});
+
+test("diff matches by key or name and treats a different key as a replacement", () => {
+  const root = project(ts`
+    export default {
+      terms: () => [
+        { name: "Novel", key: "Book", definition: "A work." },
+        { name: "Card", key: "library-card", definition: "A pass." },
+      ],
+    };
+  `);
+  const book = { name: "Book", definition: "A work." };
+  const card = { name: "Card", definition: "A pass." };
+  writeFileSync(path.join(root, "base.json"), JSON.stringify({ terms: [book, card] }));
+  const result = spex(root, "diff", "base.json");
+  expect(result.status, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout)).toEqual([
+    {
+      kind: "modified",
+      path: ["terms", "Book"],
+      before: { name: "Book" },
+      after: { name: "Novel" },
+    },
+    { kind: "removed", path: ["terms", "Card"], before: card },
+    { kind: "added", path: ["terms", "library-card"], after: { ...card, key: "library-card" } },
+  ]);
+});
+
+test("diff treats an unkeyed renamed rule as a removal and an addition", () => {
   const root = project(ts`
     export default {
       capabilities: () => [{ name: "Borrow", rules: [{ name: "Three weeks", examples: [] }] }],
@@ -273,6 +421,46 @@ test("diff treats a renamed rule as a removal and an addition", () => {
     { kind: "removed", path: ["capabilities", "Borrow", "rules", before.name], before },
     { kind: "added", path: ["capabilities", "Borrow", "rules", after.name], after },
   ]);
+});
+
+test("Markdown diff groups sibling changes even across an intervening edit", () => {
+  const root = project(ts`
+    export default {
+      capabilities: () => [{ name: "Borrow", rules: [
+        { name: "A card is required", examples: [] },
+        { name: "Renewals are free", examples: [], todo: true },
+        { name: "A loan lasts three weeks", examples: [] },
+      ] }],
+    };
+  `);
+  writeFileSync(
+    path.join(root, "base.json"),
+    JSON.stringify({
+      capabilities: [
+        {
+          name: "Borrow",
+          rules: [
+            { name: "A loan lasts two weeks", examples: [] },
+            { name: "A card is required", examples: [], todo: true },
+          ],
+        },
+      ],
+    }),
+  );
+  const result = spex(root, "diff", "base.json", "--format", "md");
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout.trimEnd()).toBe(diff`
+    \`\`\`diff
+    @@ capabilities › Borrow › rules @@
+    - A loan lasts two weeks
+    + Renewals are free
+    +   Not built yet.
+    + A loan lasts three weeks
+
+    @@ capabilities › Borrow › rules › A card is required @@
+    - todo: true
+    \`\`\`
+  `);
 });
 
 test("diff identifies edits by path, including removed optional fields, without repeating parents", () => {
@@ -367,15 +555,17 @@ test("diff reports a whole added capability once, with all its rules and example
     },
   ]);
   const md = spex(root, "diff", "base.json", "--format", "md").stdout;
-  for (const name of [
-    "Borrow",
-    "A loan lasts two weeks",
-    "Starts today",
-    "Renewable",
-    "A card is required",
-  ]) {
-    expect(md).toMatch(new RegExp(`^\\+.*${name}`, "m"));
-  }
+  expect(md.trimEnd()).toBe(diff`
+    \`\`\`diff
+    @@ capabilities @@
+    + Borrow
+    +   A loan lasts two weeks
+    +     Starts today
+    +     Renewable
+    +       Not built yet.
+    +   A card is required
+    \`\`\`
+  `);
 });
 
 test.each([
@@ -383,6 +573,11 @@ test.each([
   ['{"terms":false}', "terms"],
   ['{"term":[]}', "term"],
   ['{"terms":[{"name":"Book","definition":""}]}', "spex/missing-definition"],
+  ['{"limits":[{"name":"One","key":" ","examples":[]}]}', "spex/empty-key"],
+  [
+    '{"limits":[{"name":"One","key":"x","examples":[]},{"name":"Two","key":"x","examples":[]}]}',
+    "spex/duplicate-key",
+  ],
   ['{"limits":[{"name":"One","examples":[]},{"name":"One","examples":[]}]}', "spex/duplicate-name"],
 ])("diff rejects an invalid baseline: %s", (text, problem) => {
   const root = project("export default { terms: () => [] };");

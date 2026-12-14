@@ -63,7 +63,10 @@ try {
         });
       });
       describe("Limits", () => {
-        /** @until Digital lending launches. */
+        /**
+         * @spexKey print-only
+         * @spexUntil Digital lending launches.
+         */
         test.todo("only printed books are available");
       });
     `,
@@ -84,6 +87,7 @@ try {
     limits: [
       {
         name: "only printed books are available",
+        key: "print-only",
         examples: [],
         todo: true,
         until: "Digital lending launches.",

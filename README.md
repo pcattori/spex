@@ -63,6 +63,21 @@ export type Book = { title: string };
 **Book**: A work in the catalog.
 ```
 
+## TSDoc tags
+
+Write a `/** ... */` comment directly above the export, suite, or test.
+Put prose first, then each tag on its own line. The prose defines a term or
+describes a capability, rule, or limit.
+
+| Tag          | Where                                     | Purpose                                    |
+| ------------ | ----------------------------------------- | ------------------------------------------ |
+| `@spexName`  | Term                                      | Override the name derived from the export. |
+| `@spexAvoid` | Term                                      | List competing names to avoid.             |
+| `@spexUntil` | Limit                                     | State when the limit can be lifted.        |
+| `@spexKey`   | Term, capability, rule, example, or limit | Match the item across renames.             |
+
+Unknown or misplaced `@spex` tags fail validation. Spex ignores other tags.
+
 ## Check a spec
 
 ```sh
@@ -74,14 +89,15 @@ pnpm exec spex check terms
 before printing anything. Errors go to stderr with a diagnostic code and a
 source location when available. An invalid spec exits with status 1.
 
-- **Core checks** apply to every adapter and to saved JSON. Names must be
-  nonblank and unique among siblings. Terms need definitions, capabilities
-  need rules, and only limits can have an `until` condition.
+- **Core checks** apply to every adapter and to saved JSON. Names and matching
+  keys must each be nonblank and unique among siblings. Terms need definitions,
+  capabilities need rules, and only limits can have an `until` condition.
 - **TypeScript** expects named types, interfaces, or individual `const` exports.
   Document a schema and its same-named type once, on either declaration.
 - **Vitest** reports tests outside a capability, suites where examples belong,
   and skipped tasks. Use `todo` for pending behavior. A rule can be a single
-  test or a suite of examples.
+  test or a suite of examples. Each `test.each` row is a separate rule directly
+  under a capability, or an example inside a rule suite.
 
 Custom adapters can use the optional second argument to `report` a diagnostic
 or `locate` a returned item. Locations stay out of the JSON:
@@ -111,14 +127,29 @@ In CI, generate the JSON at the base revision and pass it as an artifact to
 the job that checks the new revision. Spex doesn't need Git or a second checkout.
 Relative baseline paths start in the invocation directory, even with `--root`.
 
-Spex matches items by exact name within each parent. Reordering items or
-rewriting a test body without changing the collected spec produces no diff.
-Renaming an item or moving it to a different parent produces a removal and
-an addition. Adding or removing a capability shows all its rules and examples
-in one change.
+Spex matches items within each parent by `key` when present, otherwise by
+`name`. Reordering items or editing only a test body produces no diff.
+Moving an item to another parent or changing its matching key produces a
+removal and an addition, including any children.
+
+To keep a rule's examples out of the diff when you reword it, give the rule
+the same `@spexKey` in both revisions:
+
+```ts
+/** @spexKey loan-duration */
+it("A loan lasts three weeks", checkLoanDuration);
+```
+
+If the baseline said “A loan lasts two weeks”, `--format md` shows:
+
+```diff
+@@ capabilities › Borrow › rules › loan-duration @@
+- name: A loan lasts two weeks
++ name: A loan lasts three weeks
+```
 
 JSON output is an array of changes. Each `path` alternates collection names
-and item names. Additions include the full `after` item, removals the full
+and matching keys. Additions include the full `after` item, removals the full
 `before` item, and modifications only the fields that changed:
 
 ```json
