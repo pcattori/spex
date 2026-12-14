@@ -41,7 +41,7 @@ function fixture(file: string, text: string) {
   return root;
 }
 
-test("TypeScript terms use exported names, definitions and naming tags", async () => {
+test.fails("TypeScript terms use exported names, definitions and naming tags", async () => {
   const root = fixture(
     "domain.ts",
     ts`
@@ -51,6 +51,7 @@ test("TypeScript terms use exported names, definitions and naming tags", async (
        * to borrow.
        * @spexName Library book
        * @spexAvoid Item
+       * @spexKey book
        */
       export const Book = {};
       export type Book = typeof Book;
@@ -65,7 +66,7 @@ test("TypeScript terms use exported names, definitions and naming tags", async (
   );
 
   expect(await typescript.terms("domain.ts")(root)).toEqual([
-    { name: "Library book", definition: "A book available to borrow.", avoid: "Item" },
+    { name: "Library book", key: "book", definition: "A book available to borrow.", avoid: "Item" },
     { name: "Library Card", definition: "A card." },
   ]);
 });

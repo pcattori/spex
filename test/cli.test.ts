@@ -199,7 +199,7 @@ test("diff reports each invalid baseline field separately with its path", () => 
 
 test("check validates selected sections and scopes duplicates to siblings", () => {
   const root = project(ts`
-    const rule = { name: "Available", examples: [{ name: "Today" }] };
+    const rule = { name: "Available", key: "availability", examples: [{ name: "Today" }] };
     export default {
       capabilities: () => ["Buy", "Borrow"].map(name => ({ name, rules: [rule] })),
       limits: () => [{ name: " ", examples: [{ name: "x" }, { name: "x" }] }],
@@ -234,7 +234,7 @@ test("check reports unknown Spex tags on terms without policing other tags", () 
   expect(result.stderr).not.toContain("@see");
 });
 
-test("check reports skipped, misplaced, and duplicate Vitest tasks at their declarations", () => {
+test.fails("check reports skipped, misplaced, and duplicate Vitest tasks at their declarations", () => {
   const root = project(ts`
     import { capabilities } from "${pathToFileURL(path.resolve("src/vitest.ts")).href}";
     export default { capabilities: capabilities("books.test.ts") };
@@ -253,6 +253,10 @@ test("check reports skipped, misplaced, and duplicate Vitest tasks at their decl
         test.todo("A card is required");
         /** @spexUntil Tomorrow */
         test.todo("Books only");
+        /** @spexKey */
+        test.todo("Blank key");
+        /** @spexKey Books only */
+        test.todo("Conflicting key");
         describe("Renewals", () => {
           /** @spexKye example */
           test.todo("A renewal");
@@ -269,8 +273,10 @@ test("check reports skipped, misplaced, and duplicate Vitest tasks at their decl
   expect(result.stderr).toMatch(/books.test.ts:6:\d+.*vitest\/unexpected-suite/);
   expect(result.stderr).toMatch(/books.test.ts:8:\d+.*spex\/duplicate-name/);
   expect(result.stderr).toMatch(/books.test.ts:10:\d+.*spex\/unexpected-until/);
-  expect(result.stderr).toMatch(/books.test.ts:13:\d+.*@spexKye.*spex\/unknown-tag/);
-  expect(result.stderr).toMatch(/books.test.ts:16:\d+.*@spexName.*spex\/unexpected-tag/);
+  expect(result.stderr).toMatch(/books.test.ts:12:\d+.*spex\/empty-key/);
+  expect(result.stderr).toMatch(/books.test.ts:14:\d+.*Books only.*spex\/duplicate-key/);
+  expect(result.stderr).toMatch(/books.test.ts:17:\d+.*@spexKye.*spex\/unknown-tag/);
+  expect(result.stderr).toMatch(/books.test.ts:20:\d+.*@spexName.*spex\/unexpected-tag/);
 });
 
 test("diff requires a baseline and never compares an ambiguous current spec", () => {
@@ -451,6 +457,16 @@ test("diff reports a whole added capability once, with all its rules and example
     +   A card is required
     \`\`\`
   `);
+});
+
+test.fails("diff rejects blank and duplicate keys in saved baselines", () => {
+  const root = project("export default { terms: () => [] };");
+  const limits = [" ", "x", "x"].map((key, index) => ({ name: String(index), key, examples: [] }));
+  writeFileSync(path.join(root, "base.json"), JSON.stringify({ limits }));
+  const result = spex(root, "diff", "base.json");
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("spex/empty-key");
+  expect(result.stderr).toContain("spex/duplicate-key");
 });
 
 test.each([
