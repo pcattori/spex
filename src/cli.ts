@@ -4,37 +4,40 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
-import { collect, validate } from "./core/check.ts";
+import { collect, validate, type CheckedSpec } from "./core/check.ts";
 import { diff } from "./core/diff.ts";
 import { Config, type Diagnostic, type Spec } from "./core/model.ts";
+import { formatDiagnostics, formatError } from "./diagnostics.ts";
 import { render, renderDiff } from "./markdown.ts";
 
 const sections = Struct.keys(Config.fields);
 const decodeConfig = Schema.decodeUnknownResult(Schema.Struct({ default: Config }));
+const cwd = process.env["INIT_CWD"] ?? process.cwd();
+
+function displayPath(file: string) {
+  return path.relative(cwd, file) || ".";
+}
 
 function report(diagnostics: Diagnostic[], file: string) {
-  if (!diagnostics.length) return;
-  for (const { location, message, code } of diagnostics) {
-    const source = location ? `${location.file}:${location.line}:${location.column}` : file;
-    console.error(`${source}: ${message} [${code}]`);
-  }
+  console.error(formatDiagnostics(diagnostics, file, cwd));
   process.exitCode = 1;
 }
 
-function baseline(file: string): Spec | undefined {
-  const text = readFileSync(file, "utf8");
-  let input: unknown;
-  try {
-    input = JSON.parse(text);
-  } catch (error) {
-    throw new Error(`${file}: Invalid JSON: ${String(error)}`);
-  }
-  const diagnostics = validate(input);
-  report(diagnostics, file);
-  return diagnostics.length ? undefined : (input as Spec);
+function baseline(file: string): CheckedSpec {
+  const input = Result.try({
+    try: (): unknown => JSON.parse(readFileSync(file, "utf8")),
+    catch: (error) => [
+      {
+        code: "spex/invalid-baseline",
+        message: error instanceof SyntaxError ? `Invalid JSON: ${error.message}` : String(error),
+      },
+    ],
+  });
+  return Result.flatMap(input, validate);
 }
 
 async function main() {
@@ -71,35 +74,39 @@ Print, validate, or compare: ${sections.join(", ")}. Defaults to all configured 
     throw new Error(`Unknown section "${unknown.join('", "')}". Use ${sections.join(", ")}.`);
   }
 
-  const cwd = process.env["INIT_CWD"] ?? process.cwd();
   const start = path.resolve(cwd, values.root);
   let root = start;
   while (!existsSync(path.join(root, "spex.config.ts"))) {
     if (root === path.dirname(root)) {
-      throw new Error(`No spex.config.ts in ${start} or a directory above it.`);
+      throw new Error(`No spex.config.ts in ${displayPath(start)} or a directory above it.`);
     }
     root = path.dirname(root);
   }
   const file = path.join(root, "spex.config.ts");
   const decoded = decodeConfig(await import(pathToFileURL(file).href));
-  if (decoded._tag === "Failure") {
-    throw new Error(`${file}: ${decoded.failure.message}`);
+  if (Result.isFailure(decoded)) {
+    throw new Error(`${displayPath(file)}: ${decoded.failure.message}`);
   }
   const config = decoded.success.default;
   const selected = sections.filter((section) =>
     positionals.length ? positionals.includes(section) : config[section],
   );
   for (const section of selected) {
-    if (!config[section]) throw new Error(`${file} has no ${section} adapter.`);
+    if (!config[section]) throw new Error(`${displayPath(file)} has no ${section} adapter.`);
   }
-  const previous = from ? baseline(path.resolve(cwd, from)) : undefined;
-  if (from && !previous) return;
-  const { spec, diagnostics } = await collect(Struct.pick(config, selected), root);
-  report(diagnostics, file);
-  if (diagnostics.length || command === "check") return;
+  let previous: Spec | undefined;
+  if (from) {
+    const source = path.resolve(cwd, from);
+    const result = baseline(source);
+    if (Result.isFailure(result)) return report(result.failure, source);
+    previous = positionals.length ? Struct.pick(result.success, selected) : result.success;
+  }
+  const current = await collect(Struct.pick(config, selected), root);
+  if (Result.isFailure(current)) return report(current.failure, file);
+  if (command === "check") return;
+  const spec = current.success;
   if (previous) {
-    const base = positionals.length ? Struct.pick(previous, selected) : previous;
-    const changes = diff(base, spec);
+    const changes = diff(previous, spec);
     console.log(values.format === "md" ? renderDiff(changes) : JSON.stringify(changes, null, 2));
     return;
   }
@@ -107,6 +114,6 @@ Print, validate, or compare: ${sections.join(", ")}. Defaults to all configured 
 }
 
 await main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : String(error));
+  console.error(formatError(error));
   process.exitCode = 1;
 });

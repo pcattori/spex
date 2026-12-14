@@ -24,7 +24,7 @@ export function parse(file: string): Source {
   const text = readFileSync(file, "utf8");
   const { program, comments, errors } = parseSync(file, text);
   if (errors.length > 0) {
-    throw new Error(`${file}: ${errors.map((error) => error.message).join("; ")}`);
+    throw Object.assign(new Error(errors.map((error) => error.message).join("; ")), { path: file });
   }
   const docs = comments.filter(
     (comment) => comment.type === "Block" && comment.value.startsWith("*"),

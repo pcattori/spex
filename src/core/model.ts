@@ -61,7 +61,8 @@ export interface AdapterContext {
 export interface Diagnostic {
   code: string;
   message: string;
-  location?: Location;
+  path?: readonly PropertyKey[];
+  location?: Location | { file: string };
 }
 
 export interface Location {

@@ -53,8 +53,40 @@ test("reports invalid adapters with the config path", () => {
   const root = project("export default { terms: 42 };");
   const result = spex(process.cwd(), "--root", root);
   expect(result.status).toBe(1);
-  expect(result.stderr).toContain(path.join(root, "spex.config.ts"));
+  expect(
+    result.stderr.startsWith(`${path.relative(process.cwd(), path.join(root, "spex.config.ts"))}:`),
+  ).toBe(true);
   expect(result.stderr).toContain("an adapter function");
+});
+
+test("diagnostics use the invocation directory, not the config directory", () => {
+  const root = project(ts`
+    import { terms } from "${pathToFileURL(path.resolve("src/typescript.ts")).href}";
+    export default { terms: terms("domain.ts"), limits: () => [{ name: "", examples: [] }] };
+  `);
+  const nested = path.join(root, "nested");
+  mkdirSync(nested);
+  writeFileSync(path.join(root, "domain.ts"), "export type Book = string;");
+  const result = spex(nested, "check");
+  expect(result.stderr).toContain(`${path.join("..", "domain.ts")}:1:1:`);
+  expect(result.stderr).toContain(`${path.join("..", "spex.config.ts")}:`);
+  const missing = spex(nested, "diff", "missing.json");
+  expect(missing.stderr).toMatch(/^missing.json:/);
+  expect(missing.stderr).not.toContain(nested);
+});
+
+test("adapter file errors don't repeat absolute paths in their messages", () => {
+  const root = project(ts`
+    import { terms } from "${pathToFileURL(path.resolve("src/typescript.ts")).href}";
+    export default { terms: terms("domain.ts") };
+  `);
+  const missing = spex(root, "check");
+  expect(missing.stderr).toContain("domain.ts");
+  expect(missing.stderr).not.toContain(root);
+  writeFileSync(path.join(root, "domain.ts"), "export type Book = ;");
+  const invalid = spex(root, "check");
+  expect(invalid.stderr).toContain("domain.ts");
+  expect(invalid.stderr).not.toContain(root);
 });
 
 test("check combines adapter and model diagnostics without printing a partial spec", () => {
@@ -113,6 +145,53 @@ test("adapter failures don't hide diagnostics from other sections", () => {
   expect(result.stderr).toContain("Cannot read limits");
   expect(result.stderr).toMatch(/glossary.md:3:1.*spex\/missing-definition/);
   expect(result.stderr).toMatch(/behavior.md:5:1.*spex\/duplicate-name/);
+});
+
+test("check points each schema issue at the nearest located item", () => {
+  const root = project(ts`
+    export default {
+      capabilities(root, context) {
+        const rule = { name: "A card is required", examples: [{ name: 42 }, {}] };
+        context.locate(rule, { file: "books.ts", line: 3, column: 1 });
+        context.locate(rule.examples[0], { file: "books.ts", line: 4, column: 3 });
+        return [{ name: "Borrow", rules: [rule] }];
+      },
+    };
+  `);
+  const result = spex(root, "check");
+  expect(result.status).toBe(1);
+  expect(result.stdout).toBe("");
+  const errors = result.stderr.trim().split("\n");
+  expect(errors).toHaveLength(2);
+  expect(errors[0]).toContain("books.ts:4:3");
+  expect(errors[1]).toContain("books.ts:3:1");
+  for (const [index, error] of errors.entries()) {
+    expect(error).toContain(`capabilities[0].rules[0].examples[${index}].name`);
+    expect(error).toContain("[spex/invalid-spec]");
+  }
+});
+
+test("diff reports each invalid baseline field separately with its path", () => {
+  const root = project("export default { terms: () => [] };");
+  writeFileSync(
+    path.join(root, "base.json"),
+    '{"terms":[{"name":"Book"},{"name":42,"definition":false}]}',
+  );
+  const result = spex(root, "diff", "base.json");
+  expect(result.status).toBe(1);
+  expect(result.stdout).toBe("");
+  const errors = result.stderr.trim().split("\n");
+  expect(errors).toHaveLength(3);
+  for (const field of ["terms[0].definition", "terms[1].name", "terms[1].definition"]) {
+    expect(
+      errors.some(
+        (line) =>
+          line.startsWith("base.json:") &&
+          line.includes(field) &&
+          line.includes("[spex/invalid-spec]"),
+      ),
+    ).toBe(true);
+  }
 });
 
 test("check validates selected sections and scopes duplicates to siblings", () => {

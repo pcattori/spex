@@ -1,4 +1,7 @@
-import * as Schema from "effect/Schema";
+import * as Array from "effect/Array";
+import * as Result from "effect/Result";
+import * as SchemaIssue from "effect/SchemaIssue";
+import * as SchemaParser from "effect/SchemaParser";
 import * as Struct from "effect/Struct";
 
 import {
@@ -10,14 +13,47 @@ import {
   type Rule,
 } from "./model.ts";
 
-const decode = Schema.decodeUnknownResult(Spec, { errors: "all", onExcessProperty: "error" });
+const decode = SchemaParser.decodeUnknownResult(Spec, { errors: "all", onExcessProperty: "error" });
+const format = SchemaIssue.makeFormatterStandardSchemaV1();
 
-export function validate(input: unknown, locations?: WeakMap<object, Location>): Diagnostic[] {
-  const decoded = decode(input);
-  if (decoded._tag === "Failure") {
-    return [{ code: "spex/invalid-spec", message: decoded.failure.message }];
+export type CheckedSpec = Result.Result<Spec, Diagnostic[]>;
+type Locations = WeakMap<object, Location>;
+
+function nearestLocation(input: unknown, path: PropertyKey[], locations?: Locations) {
+  if (!locations) return;
+  let current = input;
+  let location = current && typeof current === "object" ? locations.get(current) : undefined;
+  for (const key of path) {
+    if (!current || typeof current !== "object" || !Object.hasOwn(current, key)) break;
+    current = Reflect.get(current, key);
+    if (current && typeof current === "object") location = locations.get(current) ?? location;
   }
-  const spec = input as Spec;
+  return location;
+}
+
+export function validate(input: unknown, locations?: Locations): CheckedSpec {
+  const decoded = decode(input);
+  if (Result.isFailure(decoded)) {
+    return Result.fail(
+      format(decoded.failure).issues.map((issue) => {
+        const path = (issue.path ?? []).map((segment) =>
+          typeof segment === "object" ? segment.key : segment,
+        );
+        const location = nearestLocation(input, path, locations);
+        return {
+          code: "spex/invalid-spec",
+          message: issue.message,
+          path,
+          ...(location && { location }),
+        };
+      }),
+    );
+  }
+  const diagnostics = checkItems(input as Spec, locations);
+  return diagnostics.length ? Result.fail(diagnostics) : Result.succeed(decoded.success);
+}
+
+function checkItems(spec: Spec, locations?: Locations): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
   function report(item: object, code: string, message: string) {
     const location = locations?.get(item);
@@ -64,29 +100,46 @@ export function validate(input: unknown, locations?: WeakMap<object, Location>):
   return diagnostics;
 }
 
-export async function collect(config: Config, root: string) {
-  const locations = new WeakMap<object, Location>();
-  const entries = await Promise.all(
-    Struct.keys(config).map(async (section) => {
-      const issues: Diagnostic[] = [];
-      const context: AdapterContext = {
-        report: (diagnostic) => issues.push(diagnostic),
-        locate: (item, location) => locations.set(item, location),
-      };
-      try {
-        const adapter = config[section];
-        if (!adapter) throw new Error(`Missing ${section} adapter.`);
-        const items = await adapter(root, context);
-        issues.push(...validate({ [section]: items }, locations));
-        return { section, items, issues };
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        issues.push({ code: "spex/adapter-error", message: `${section}: ${message}` });
-        return { section, items: [], issues };
-      }
-    }),
+async function collectSection(
+  config: Config,
+  section: keyof Config,
+  root: string,
+): Promise<CheckedSpec> {
+  const locations: Locations = new WeakMap();
+  const issues: Diagnostic[] = [];
+  const context: AdapterContext = {
+    report: (diagnostic) => issues.push(diagnostic),
+    locate: (item, location) => locations.set(item, location),
+  };
+  const adapter = config[section];
+  if (!adapter)
+    return Result.fail([{ code: "spex/adapter-error", message: `Missing ${section} adapter.` }]);
+  let items;
+  try {
+    items = await adapter(root, context);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const file =
+      error instanceof Error && "path" in error && typeof error.path === "string"
+        ? error.path
+        : undefined;
+    issues.push({
+      code: "spex/adapter-error",
+      message: `${section}: ${message}`,
+      ...(file && { location: { file } }),
+    });
+    return Result.fail(issues);
+  }
+  const checked = validate({ [section]: items }, locations);
+  if (Result.isFailure(checked)) issues.push(...checked.failure);
+  return issues.length ? Result.fail(issues) : checked;
+}
+
+export async function collect(config: Config, root: string): Promise<CheckedSpec> {
+  const results = await Promise.all(
+    Struct.keys(config).map((section) => collectSection(config, section, root)),
   );
-  const diagnostics = entries.flatMap(({ issues }) => issues);
-  const spec: Spec = Object.fromEntries(entries.map(({ section, items }) => [section, items]));
-  return { spec, diagnostics };
+  const [sections, failures] = Array.separate(results);
+  if (failures.length) return Result.fail(failures.flat());
+  return Result.succeed(sections.reduce<Spec>((spec, section) => ({ ...spec, ...section }), {}));
 }

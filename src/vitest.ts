@@ -74,7 +74,8 @@ function tree(root: string, file: string): Promise<Node[]> {
   batch.files.add(absolute);
   return batch.trees.then((trees) => {
     const result = trees.get(absolute);
-    if (!result) throw new Error(`${absolute}: Vitest did not collect this file.`);
+    if (!result)
+      throw Object.assign(new Error("Vitest did not collect this file."), { path: absolute });
     return result;
   });
 }
@@ -106,7 +107,9 @@ async function collect(root: string, files: string[]): Promise<Map<string, Node[
 function nodes(module: TestModule): Node[] {
   const errors = module.errors();
   if (errors.length > 0) {
-    throw new Error(`${module.moduleId}: ${errors.map((error) => error.message).join("; ")}`);
+    throw Object.assign(new Error(errors.map((error) => error.message).join("; ")), {
+      path: module.moduleId,
+    });
   }
   const source = parse(module.moduleId);
   function node(task: TestCase | TestSuite): Node {
