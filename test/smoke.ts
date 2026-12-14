@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import ts from "dedent";
+
+import manifest from "../package.json" with { type: "json" };
+
+const tarball = process.argv[2];
+assert(tarball, "Usage: node test/smoke.ts <preview.tgz>");
+const cwd = mkdtempSync(path.join(tmpdir(), "spex-consumer-"));
+
+function spex(...args: string[]) {
+  return execFileSync(path.join(cwd, "node_modules/.bin/spex"), args, {
+    cwd,
+    encoding: "utf8",
+    env: { ...process.env, INIT_CWD: undefined },
+  });
+}
+
+try {
+  writeFileSync(path.join(cwd, "package.json"), JSON.stringify({ private: true, type: "module" }));
+  execFileSync("pnpm", ["add", "-D", path.resolve(tarball)], { cwd, stdio: "inherit" });
+  writeFileSync(
+    path.join(cwd, "domain.ts"),
+    ts`
+      /** A work in the catalog. */
+      export type Book = { title: string };
+    `,
+  );
+  writeFileSync(
+    path.join(cwd, "spex.config.ts"),
+    ts`
+      import { defineConfig } from "@pcattori/spex";
+      import * as typescript from "@pcattori/spex/typescript";
+      import * as vitest from "@pcattori/spex/vitest";
+
+      export default defineConfig({
+        terms: typescript.terms("domain.ts"),
+        capabilities: vitest.capabilities("library.test.ts"),
+        limits: vitest.limits("library.test.ts"),
+      });
+    `,
+  );
+  const terms = [{ name: "Book", definition: "A work in the catalog." }];
+  assert.deepEqual(JSON.parse(spex("terms")), { terms });
+
+  execFileSync("pnpm", ["add", "-D", `vitest@${manifest.devDependencies.vitest}`], {
+    cwd,
+    stdio: "inherit",
+  });
+  writeFileSync(
+    path.join(cwd, "library.test.ts"),
+    ts`
+      import { describe, test } from "vitest";
+
+      describe("Borrow a book", () => {
+        describe("a loan lasts two weeks", () => {
+          test("starts at checkout", () => { throw new Error("test bodies must not run"); });
+          test.todo("can be renewed");
+        });
+      });
+      describe("Limits", () => {
+        /** @until Digital lending launches. */
+        test.todo("only printed books are available");
+      });
+    `,
+  );
+  assert.deepEqual(JSON.parse(spex()), {
+    terms,
+    capabilities: [
+      {
+        name: "Borrow a book",
+        rules: [
+          {
+            name: "a loan lasts two weeks",
+            examples: [{ name: "starts at checkout" }, { name: "can be renewed", todo: true }],
+          },
+        ],
+      },
+    ],
+    limits: [
+      {
+        name: "only printed books are available",
+        examples: [],
+        todo: true,
+        until: "Digital lending launches.",
+      },
+    ],
+  });
+  assert.equal(
+    spex("terms", "--format", "md").trim(),
+    "# Glossary\n\n**Book**: A work in the catalog.",
+  );
+} finally {
+  rmSync(cwd, { recursive: true, force: true });
+}

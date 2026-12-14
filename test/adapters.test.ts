@@ -1,0 +1,108 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import dedent from "dedent";
+import { expect, onTestFinished, test } from "vitest";
+
+import * as markdown from "../src/markdown.ts";
+import * as typescript from "../src/typescript.ts";
+
+const ts = dedent;
+const md = dedent;
+
+function fixture(file: string, text: string) {
+  const root = mkdtempSync(path.join(tmpdir(), "spex-"));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(path.join(root, file), text);
+  return root;
+}
+
+test("TypeScript terms use exported names, definitions and naming tags", async () => {
+  const root = fixture(
+    "domain.ts",
+    ts`
+      type Internal = string;
+      /**
+       * A book available
+       * to borrow.
+       * @name Library book
+       * @avoid Item
+       */
+      export const Book = {};
+      export type Book = typeof Book;
+      export type LibraryCard = string;
+    `,
+  );
+
+  expect(await typescript.terms("domain.ts")(root)).toEqual([
+    { name: "Library book", definition: "A book available to borrow.", avoid: "Item" },
+    { name: "Library Card", definition: "" },
+  ]);
+});
+
+test("Markdown reads definitions and competing names", async () => {
+  const root = fixture(
+    "glossary.md",
+    md`
+      # Glossary
+
+      **Book**: A work in the catalog.
+      _Avoid_: Item
+    `,
+  );
+  expect(await markdown.terms("glossary.md")(root)).toEqual([
+    { name: "Book", definition: "A work in the catalog.", avoid: "Item" },
+  ]);
+});
+
+test("Markdown joins wrapped lines but preserves rule paragraphs", async () => {
+  const root = fixture(
+    "behavior.md",
+    md`
+      # Behavior
+
+      ## Borrow a book
+
+      - **A loan lasts two weeks.**
+
+        The loan starts
+        at checkout.
+
+        Renewals are free.
+    `,
+  );
+  expect(await markdown.capabilities("behavior.md")(root)).toEqual([
+    {
+      name: "Borrow a book",
+      rules: [
+        {
+          name: "A loan lasts two weeks",
+          description: "The loan starts at checkout.\n\nRenewals are free.",
+          examples: [],
+        },
+      ],
+    },
+  ]);
+});
+
+test("Markdown reads the condition that lifts a limit", async () => {
+  const root = fixture(
+    "limits.md",
+    md`
+      # Limits
+
+      - **Only printed books are available.**
+
+        _Until:_ Digital lending launches.
+    `,
+  );
+
+  expect(await markdown.limits("limits.md")(root)).toEqual([
+    {
+      name: "Only printed books are available",
+      until: "Digital lending launches.",
+      examples: [],
+    },
+  ]);
+});
