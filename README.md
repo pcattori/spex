@@ -40,6 +40,7 @@ running them, using the package's own Vitest.
 ```sh
 vp install
 vp run check   # format, lint, and type-check
+vp run test    # run the behavioral tests
 vp run build   # build dist/ with vp pack
 ```
 

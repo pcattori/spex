@@ -16,7 +16,7 @@ export default defineConfig({
       build: { command: "vp pack" },
       check: { command: "vp check" },
       fmt: { command: "vp fmt", cache: false },
-      test: { command: "vp test run --passWithNoTests" },
+      test: { command: "vp test run" },
     },
   },
 });
