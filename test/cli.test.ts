@@ -4,8 +4,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import ts from "dedent";
+import dedent from "dedent";
 import { expect, onTestFinished, test } from "vitest";
+
+const ts = dedent;
+const diff = dedent;
 
 function project(config: string) {
   const root = mkdtempSync(path.join(tmpdir(), "spex-"));
@@ -275,6 +278,46 @@ test("diff treats a renamed rule as a removal and an addition", () => {
   ]);
 });
 
+test.fails("Markdown diff groups sibling changes even across an intervening edit", () => {
+  const root = project(ts`
+    export default {
+      capabilities: () => [{ name: "Borrow", rules: [
+        { name: "A card is required", examples: [] },
+        { name: "Renewals are free", examples: [], todo: true },
+        { name: "A loan lasts three weeks", examples: [] },
+      ] }],
+    };
+  `);
+  writeFileSync(
+    path.join(root, "base.json"),
+    JSON.stringify({
+      capabilities: [
+        {
+          name: "Borrow",
+          rules: [
+            { name: "A loan lasts two weeks", examples: [] },
+            { name: "A card is required", examples: [], todo: true },
+          ],
+        },
+      ],
+    }),
+  );
+  const result = spex(root, "diff", "base.json", "--format", "md");
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout.trimEnd()).toBe(diff`
+    \`\`\`diff
+    @@ capabilities › Borrow › rules @@
+    - A loan lasts two weeks
+    + Renewals are free
+    +   Not built yet.
+    + A loan lasts three weeks
+
+    @@ capabilities › Borrow › rules › A card is required @@
+    - todo: true
+    \`\`\`
+  `);
+});
+
 test("diff identifies edits by path, including removed optional fields, without repeating parents", () => {
   const root = project(ts`
     export default {
@@ -347,7 +390,7 @@ test("diff ignores order at every level and only compares the requested sections
   expect(JSON.parse(result.stdout)).toEqual([]);
 });
 
-test("diff reports a whole added capability once, with all its rules and examples", () => {
+test.fails("diff reports a whole added capability once, with all its rules and examples", () => {
   const root = project(ts`
     export default {
       capabilities: () => [{name: "Borrow", rules: [
@@ -367,15 +410,17 @@ test("diff reports a whole added capability once, with all its rules and example
     },
   ]);
   const md = spex(root, "diff", "base.json", "--format", "md").stdout;
-  for (const name of [
-    "Borrow",
-    "A loan lasts two weeks",
-    "Starts today",
-    "Renewable",
-    "A card is required",
-  ]) {
-    expect(md).toMatch(new RegExp(`^\\+.*${name}`, "m"));
-  }
+  expect(md.trimEnd()).toBe(diff`
+    \`\`\`diff
+    @@ capabilities @@
+    + Borrow
+    +   A loan lasts two weeks
+    +     Starts today
+    +     Renewable
+    +       Not built yet.
+    +   A card is required
+    \`\`\`
+  `);
 });
 
 test.each([
