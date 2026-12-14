@@ -278,7 +278,7 @@ test("diff treats a renamed rule as a removal and an addition", () => {
   ]);
 });
 
-test.fails("Markdown diff groups sibling changes even across an intervening edit", () => {
+test("Markdown diff groups sibling changes even across an intervening edit", () => {
   const root = project(ts`
     export default {
       capabilities: () => [{ name: "Borrow", rules: [
@@ -390,7 +390,7 @@ test("diff ignores order at every level and only compares the requested sections
   expect(JSON.parse(result.stdout)).toEqual([]);
 });
 
-test.fails("diff reports a whole added capability once, with all its rules and examples", () => {
+test("diff reports a whole added capability once, with all its rules and examples", () => {
   const root = project(ts`
     export default {
       capabilities: () => [{name: "Borrow", rules: [

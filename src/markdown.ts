@@ -180,8 +180,7 @@ export function renderDiff(changes: Change[]): string {
     for (const line of text.split("\n")) lines.push(`${sign} ${indent}${line}`);
   }
   function item(sign: string, value: Item, indent = "") {
-    const prefix = "rules" in value ? "## " : "- ";
-    write(sign, prefix + value.name, indent);
+    write(sign, value.name, indent);
     const nested = `${indent}  `;
     if ("definition" in value) write(sign, value.definition, nested);
     if ("avoid" in value) write(sign, `Avoid: ${value.avoid}`, nested);
@@ -191,14 +190,20 @@ export function renderDiff(changes: Change[]): string {
     if ("examples" in value) for (const example of value.examples) item(sign, example, nested);
     if ("until" in value) write(sign, `Until: ${value.until}`, nested);
   }
-  for (const change of changes) {
+  const groups = Map.groupBy(changes, (change) => {
     const context = change.kind === "modified" ? change.path : change.path.slice(0, -1);
-    write(" ", `@@ ${context.join(" › ")} @@`);
-    if (change.kind === "added") item("+", change.after);
-    else if (change.kind === "removed") item("-", change.before);
-    else {
-      for (const [key, value] of Object.entries(change.before)) write("-", `${key}: ${value}`);
-      for (const [key, value] of Object.entries(change.after)) write("+", `${key}: ${value}`);
+    return context.join(" › ");
+  });
+  for (const [context, group] of groups) {
+    if (lines.length > 1) lines.push("");
+    lines.push(`@@ ${context.replaceAll("\n", " ")} @@`);
+    for (const change of group) {
+      if (change.kind === "added") item("+", change.after);
+      else if (change.kind === "removed") item("-", change.before);
+      else {
+        for (const [key, value] of Object.entries(change.before)) write("-", `${key}: ${value}`);
+        for (const [key, value] of Object.entries(change.after)) write("+", `${key}: ${value}`);
+      }
     }
   }
   lines.push("```");
