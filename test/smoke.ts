@@ -63,7 +63,7 @@ try {
         });
       });
       describe("Limits", () => {
-        /** @until Digital lending launches. */
+        /** @spexUntil Digital lending launches. */
         test.todo("only printed books are available");
       });
     `,

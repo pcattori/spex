@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import type { TestCase, TestModule, TestSuite } from "vitest/node";
 
 import type { Adapter, AdapterContext, Capability, Example, Location, Rule } from "./core/model.ts";
-import { parse, type Doc } from "./core/source.ts";
+import { parse, spexTags, type Doc } from "./core/source.ts";
 
 interface Node {
   name: string;
@@ -37,6 +37,7 @@ export function capabilities(file: string): Adapter<Capability[]> {
       } else if (!limitsSuite.test(node.name)) {
         const capability = {
           name: node.name,
+          ...spexTags(node.doc, context, node.location, "capability"),
           ...description(node.doc),
           rules: rules(node.children, context),
         };
@@ -155,11 +156,10 @@ function locate(context: AdapterContext | undefined, node: Node, item: object) {
 function rules(children: Node[], context?: AdapterContext): Rule[] {
   const result: Rule[] = [];
   for (const node of children) {
-    const until = node.doc?.tags.get("until");
     const rule: Rule = {
       name: node.name,
+      ...spexTags(node.doc, context, node.location, "rule"),
       ...description(node.doc),
-      ...(until === undefined ? {} : { until }),
       ...(node.todo && { todo: true }),
       examples: [],
     };
@@ -174,7 +174,11 @@ function rules(children: Node[], context?: AdapterContext): Rule[] {
           });
           continue;
         }
-        const example: Example = { name: child.name, ...(child.todo && { todo: true }) };
+        const example: Example = {
+          name: child.name,
+          ...spexTags(child.doc, context, child.location, "example"),
+          ...(child.todo && { todo: true }),
+        };
         locate(context, child, example);
         rule.examples.push(example);
       }

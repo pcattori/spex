@@ -63,6 +63,22 @@ export type Book = { title: string };
 **Book**: A work in the catalog.
 ```
 
+## TSDoc tags
+
+Write a `/** ... */` comment directly above the export, suite, or test.
+Put prose first, then each tag on its own line. The prose defines a term or
+describes a capability, rule, or limit.
+
+| Tag          | Where | Purpose                                    |
+| ------------ | ----- | ------------------------------------------ |
+| `@spexName`  | Term  | Override the name derived from the export. |
+| `@spexAvoid` | Term  | List competing names to avoid.             |
+| `@spexUntil` | Limit | State when the limit can be lifted.        |
+
+**Upgrading:** Replace `@name`, `@avoid`, and `@until` with `@spexName`,
+`@spexAvoid`, and `@spexUntil`. Spex ignores unprefixed tags, including the
+old spellings. Unknown or misplaced `@spex` tags fail validation.
+
 ## Check a spec
 
 ```sh

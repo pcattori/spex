@@ -2,12 +2,46 @@ import { readFileSync } from "node:fs";
 
 import { parseSync, Visitor, type Comment, type Program } from "oxc-parser";
 
-import type { Location } from "./model.ts";
+import type { AdapterContext, Location } from "./model.ts";
 
 /** A TSDoc comment's prose, as paragraphs, and its tags by name. */
 export interface Doc {
   description?: string;
   tags: Map<string, string>;
+}
+
+const tags = {
+  spexName: "name",
+  spexAvoid: "avoid",
+  spexUntil: "until",
+} as const;
+
+export function spexTags(
+  doc: Doc | undefined,
+  context: AdapterContext | undefined,
+  location: Location,
+  kind: "term" | "capability" | "rule" | "example",
+) {
+  const fields: Partial<Record<(typeof tags)[keyof typeof tags], string>> = {};
+  if (!doc) return fields;
+  for (const [tag, value] of doc.tags) {
+    if (!tag.startsWith("spex")) continue;
+    if (!Object.hasOwn(tags, tag)) {
+      context?.report({ code: "spex/unknown-tag", message: `Unknown tag @${tag}.`, location });
+      continue;
+    }
+    const field = tags[tag as keyof typeof tags];
+    if (kind !== (field === "until" ? "rule" : "term")) {
+      context?.report({
+        code: "spex/unexpected-tag",
+        message: `Unexpected @${tag} on ${kind}.`,
+        location,
+      });
+      continue;
+    }
+    fields[field] = value;
+  }
+  return fields;
 }
 
 /** A parsed TypeScript file whose nodes can be looked up with their TSDoc. */
@@ -66,7 +100,7 @@ function parseDoc(comment: Comment): Doc {
   const prose: string[] = [];
   let tag: string | undefined;
   for (const line of lines) {
-    const match = /^@(\w+)\s*(.*)$/u.exec(line);
+    const match = /^@(\S+)\s*(.*)$/u.exec(line);
     if (match) {
       tag = match[1] ?? "";
       tags.set(tag, match[2] ?? "");

@@ -212,7 +212,7 @@ test("check validates selected sections and scopes duplicates to siblings", () =
   expect(result.stderr).toContain("spex/duplicate-name");
 });
 
-test.fails("check reports unknown Spex tags on terms without policing other tags", () => {
+test("check reports unknown Spex tags on terms without policing other tags", () => {
   const root = project(ts`
     import { terms } from "${pathToFileURL(path.resolve("src/typescript.ts")).href}";
     export default { terms: terms("domain.ts") };
@@ -234,7 +234,7 @@ test.fails("check reports unknown Spex tags on terms without policing other tags
   expect(result.stderr).not.toContain("@see");
 });
 
-test.fails("check reports skipped, misplaced, and duplicate Vitest tasks at their declarations", () => {
+test("check reports skipped, misplaced, and duplicate Vitest tasks at their declarations", () => {
   const root = project(ts`
     import { capabilities } from "${pathToFileURL(path.resolve("src/vitest.ts")).href}";
     export default { capabilities: capabilities("books.test.ts") };
