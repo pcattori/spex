@@ -294,7 +294,84 @@ test("diff requires a baseline and never compares an ambiguous current spec", ()
   }
 });
 
-test("diff treats a renamed rule as a removal and an addition", () => {
+test.fails("diff matches keyed Vitest items without repeating unchanged examples", () => {
+  const root = project(ts`
+    import { capabilities } from "${pathToFileURL(path.resolve("src/vitest.ts")).href}";
+    export default { capabilities: capabilities("books.test.ts") };
+  `);
+  symlinkSync(path.resolve("node_modules"), path.join(root, "node_modules"), "junction");
+  writeFileSync(
+    path.join(root, "books.test.ts"),
+    ts`
+      import { describe, test } from "vitest";
+      /** @spexKey borrow */
+      describe("Borrow a book", () => {
+        /**
+         * Starts at checkout.
+         * @spexKey duration
+         * @until Ignored
+         */
+        describe("Three weeks", () => {
+          /** @spexKey renewal */
+          test("Renewable", () => {});
+        });
+      });
+    `,
+  );
+  const rule = {
+    name: "Two weeks",
+    key: "duration",
+    description: "Starts at checkout.",
+    examples: [{ name: "Renewable", key: "renewal" }],
+  };
+  const capabilities = [{ name: "Borrow a book", key: "borrow", rules: [rule] }];
+  writeFileSync(path.join(root, "base.json"), JSON.stringify({ capabilities }));
+  const result = spex(root, "diff", "base.json");
+  expect(result.status, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout)).toEqual([
+    {
+      kind: "modified",
+      path: ["capabilities", "borrow", "rules", "duration"],
+      before: { name: "Two weeks" },
+      after: { name: "Three weeks" },
+    },
+  ]);
+  expect(spex(root, "diff", "base.json", "--format", "md").stdout.trimEnd()).toBe(diff`
+    \`\`\`diff
+    @@ capabilities › borrow › rules › duration @@
+    - name: Two weeks
+    + name: Three weeks
+    \`\`\`
+  `);
+});
+
+test.fails("diff falls back to names in old baselines and treats a different key as a replacement", () => {
+  const root = project(ts`
+    export default {
+      terms: () => [
+        { name: "Novel", key: "Book", definition: "A work." },
+        { name: "Card", key: "library-card", definition: "A pass." },
+      ],
+    };
+  `);
+  const book = { name: "Book", definition: "A work." };
+  const card = { name: "Card", definition: "A pass." };
+  writeFileSync(path.join(root, "base.json"), JSON.stringify({ terms: [book, card] }));
+  const result = spex(root, "diff", "base.json");
+  expect(result.status, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout)).toEqual([
+    {
+      kind: "modified",
+      path: ["terms", "Book"],
+      before: { name: "Book" },
+      after: { name: "Novel" },
+    },
+    { kind: "removed", path: ["terms", "Card"], before: card },
+    { kind: "added", path: ["terms", "library-card"], after: { ...card, key: "library-card" } },
+  ]);
+});
+
+test("diff treats an unkeyed renamed rule as a removal and an addition", () => {
   const root = project(ts`
     export default {
       capabilities: () => [{ name: "Borrow", rules: [{ name: "Three weeks", examples: [] }] }],
