@@ -1,12 +1,13 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import type { Adapter, Capability, Rule, Spec, Term } from "./core/model.ts";
+import type { Change, Item } from "./core/diff.ts";
+import type { Adapter, AdapterContext, Capability, Rule, Spec, Term } from "./core/model.ts";
 import { paragraphs } from "./core/source.ts";
 
 /** Reads a hand-written glossary in the spec skill's format. */
 export function terms(file: string): Adapter<Term[]> {
-  return (root) => readGlossary(lines(path.resolve(root, file)));
+  return (root, context) => readGlossary(path.resolve(root, file), context);
 }
 
 /**
@@ -15,50 +16,60 @@ export function terms(file: string): Adapter<Term[]> {
  * description.
  */
 export function capabilities(file: string): Adapter<Capability[]> {
-  return (root) => readBehavior(lines(path.resolve(root, file)));
+  return (root, context) => readBehavior(path.resolve(root, file), context);
 }
 
 /** Reads hand-written limits in the spec skill's format. */
 export function limits(file: string): Adapter<Rule[]> {
-  return (root) => readRules(lines(path.resolve(root, file)));
+  return (root, context) => {
+    const absolute = path.resolve(root, file);
+    return readRules(lines(absolute), absolute, context);
+  };
 }
 
 function lines(file: string): string[] {
   return readFileSync(file, "utf8").split("\n");
 }
 
-function readGlossary(text: string[]): Term[] {
-  return text
-    .join("\n")
-    .split(/\n\s*\n/u)
-    .flatMap((block) => {
-      const match = /^\*\*(.+?)\*\*:\s*([\s\S]*)$/u.exec(block.trim());
-      if (!match) {
-        return [];
-      }
-      const [, name = "", rest = ""] = match;
-      const [definition = "", avoid] = rest.split(/^_Avoid_:\s*/mu);
-      return [
-        {
-          name,
-          definition: paragraphs([definition]) ?? "",
-          ...(avoid ? { avoid: paragraphs([avoid]) ?? avoid } : {}),
-        },
-      ];
-    });
+function readGlossary(file: string, context?: AdapterContext): Term[] {
+  const result: Term[] = [];
+  const text = lines(file);
+  for (let start = 0; start < text.length; start++) {
+    if (!text[start]?.trim()) continue;
+    let end = start + 1;
+    while (text[end]?.trim()) end++;
+    const block = text.slice(start, end).join("\n");
+    const line = start + 1;
+    start = end - 1;
+    const match = /^\*\*(.+?)\*\*:\s*([\s\S]*)$/u.exec(block.trim());
+    if (!match) continue;
+    const [, name = "", rest = ""] = match;
+    const [definition = "", avoid] = rest.split(/^_Avoid_:\s*/mu);
+    const term = {
+      name,
+      definition: paragraphs([definition]) ?? "",
+      ...(avoid ? { avoid: paragraphs([avoid]) ?? avoid } : {}),
+    };
+    context?.locate(term, { file, line, column: 1 });
+    result.push(term);
+  }
+  return result;
 }
 
-function readBehavior(text: string[]): Capability[] {
+function readBehavior(file: string, context?: AdapterContext): Capability[] {
+  const text = lines(file);
   const result: Capability[] = [];
   let start = 0;
   text.forEach((line, index) => {
     if (line.startsWith("## ") || index === text.length - 1) {
       const last = result.at(-1);
       if (last) {
-        last.rules = readRules(text.slice(start, index + 1));
+        last.rules = readRules(text.slice(start, index + 1), file, context, start);
       }
       if (line.startsWith("## ")) {
-        result.push({ name: line.slice(3).trim(), rules: [] });
+        const capability = { name: line.slice(3).trim(), rules: [] };
+        context?.locate(capability, { file, line: index + 1, column: 1 });
+        result.push(capability);
         start = index + 1;
       }
     }
@@ -66,8 +77,9 @@ function readBehavior(text: string[]): Capability[] {
   return result;
 }
 
-function readRules(text: string[]): Rule[] {
+function readRules(text: string[], file: string, context?: AdapterContext, offset = 0): Rule[] {
   const rules: Rule[] = [];
+  let start = 0;
   let title: string | undefined;
   let body: string[] = [];
   function finish(): void {
@@ -83,18 +95,21 @@ function readRules(text: string[]): Rule[] {
         .join("\n\n")
         .split("\n"),
     );
-    rules.push({
+    const rule = {
       name: title.replace(/\*\*.*$/u, "").replace(/\.$/u, ""),
       ...(description ? { description } : {}),
       examples: [],
       ...(until ? { until } : {}),
-    });
+    };
+    context?.locate(rule, { file, line: start, column: 1 });
+    rules.push(rule);
     title = undefined;
     body = [];
   }
-  for (const line of text) {
+  for (const [index, line] of text.entries()) {
     if (line.startsWith("- **")) {
       finish();
+      start = offset + index + 1;
       title = line.slice(4);
     } else if (title !== undefined && !title.includes("**")) {
       title = `${title} ${line.trim()}`;
@@ -156,4 +171,36 @@ function capitalize(text: string): string {
 function sentence(text: string): string {
   const capitalized = capitalize(text);
   return /[.!?]$/u.test(capitalized) ? capitalized : `${capitalized}.`;
+}
+
+export function renderDiff(changes: Change[]): string {
+  if (!changes.length) return "No spec changes.";
+  const lines = ["```diff"];
+  function write(sign: string, text: string, indent = "") {
+    for (const line of text.split("\n")) lines.push(`${sign} ${indent}${line}`);
+  }
+  function item(sign: string, value: Item, indent = "") {
+    const prefix = "rules" in value ? "## " : "- ";
+    write(sign, prefix + value.name, indent);
+    const nested = `${indent}  `;
+    if ("definition" in value) write(sign, value.definition, nested);
+    if ("avoid" in value) write(sign, `Avoid: ${value.avoid}`, nested);
+    if ("description" in value) write(sign, value.description, nested);
+    if ("todo" in value) write(sign, "Not built yet.", nested);
+    if ("rules" in value) for (const rule of value.rules) item(sign, rule, nested);
+    if ("examples" in value) for (const example of value.examples) item(sign, example, nested);
+    if ("until" in value) write(sign, `Until: ${value.until}`, nested);
+  }
+  for (const change of changes) {
+    const context = change.kind === "modified" ? change.path : change.path.slice(0, -1);
+    write(" ", `@@ ${context.join(" › ")} @@`);
+    if (change.kind === "added") item("+", change.after);
+    else if (change.kind === "removed") item("-", change.before);
+    else {
+      for (const [key, value] of Object.entries(change.before)) write("-", `${key}: ${value}`);
+      for (const [key, value] of Object.entries(change.after)) write("+", `${key}: ${value}`);
+    }
+  }
+  lines.push("```");
+  return lines.join("\n");
 }

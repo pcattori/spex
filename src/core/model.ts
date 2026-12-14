@@ -1,11 +1,39 @@
 import * as Schema from "effect/Schema";
 
-/** A service's spec, independent of where it was read from or how it's shown. */
-export interface Spec {
-  terms?: Term[];
-  capabilities?: Capability[];
-  limits?: Rule[];
-}
+const name = Schema.mutableKey(Schema.String);
+const prose = Schema.String.pipe(Schema.optionalKey, Schema.mutableKey);
+const todo = Schema.Literal(true).pipe(Schema.optionalKey, Schema.mutableKey);
+
+const Term = Schema.Struct({ name, definition: Schema.mutableKey(Schema.String), avoid: prose });
+const Example = Schema.Struct({ name, todo });
+const Rule = Schema.Struct({
+  name,
+  description: prose,
+  examples: Schema.Array(Example).pipe(Schema.mutable, Schema.mutableKey),
+  todo,
+  until: prose,
+});
+const Capability = Schema.Struct({
+  name,
+  description: prose,
+  rules: Schema.Array(Rule).pipe(Schema.mutable, Schema.mutableKey),
+});
+
+export const Spec = Schema.Struct({
+  terms: Schema.Array(Term).pipe(Schema.mutable, Schema.optionalKey, Schema.mutableKey),
+  capabilities: Schema.Array(Capability).pipe(
+    Schema.mutable,
+    Schema.optionalKey,
+    Schema.mutableKey,
+  ),
+  limits: Schema.Array(Rule).pipe(Schema.mutable, Schema.optionalKey, Schema.mutableKey),
+});
+
+export type Spec = typeof Spec.Type;
+export type Term = typeof Term.Type;
+export type Example = typeof Example.Type;
+export type Rule = typeof Rule.Type;
+export type Capability = typeof Capability.Type;
 
 /** Where each section of a package's spec comes from. */
 export const Config = Schema.Struct({
@@ -23,35 +51,21 @@ function adapter<T>() {
 }
 
 /** Reads one section of a spec from the package at `root`. */
-export type Adapter<T> = (root: string) => T | Promise<T>;
+export type Adapter<T> = (root: string, context?: AdapterContext) => T | Promise<T>;
 
-/** A domain concept with a canonical name and precise meaning. */
-export interface Term {
-  name: string;
-  definition: string;
-  avoid?: string;
+export interface AdapterContext {
+  report: (diagnostic: Diagnostic) => void;
+  locate: (item: object, location: Location) => void;
 }
 
-/** A coherent thing a caller can accomplish. */
-export interface Capability {
-  name: string;
-  description?: string;
-  rules: Rule[];
+export interface Diagnostic {
+  code: string;
+  message: string;
+  location?: Location;
 }
 
-/** A guarantee or constraint within a capability, or a limit on the contract. */
-export interface Rule {
-  name: string;
-  description?: string;
-  examples: Example[];
-  /** Specified but not built yet. */
-  todo?: true;
-  /** For a limit, the condition that lifts it. */
-  until?: string;
-}
-
-/** Concrete preconditions, an action, and its expected outcome. */
-export interface Example {
-  name: string;
-  todo?: true;
+export interface Location {
+  file: string;
+  line: number;
+  column: number;
 }

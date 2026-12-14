@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 
 import { parseSync, Visitor, type Comment, type Program } from "oxc-parser";
 
+import type { Location } from "./model.ts";
+
 /** A TSDoc comment's prose, as paragraphs, and its tags by name. */
 export interface Doc {
   description?: string;
@@ -11,6 +13,7 @@ export interface Doc {
 /** A parsed TypeScript file whose nodes can be looked up with their TSDoc. */
 export interface Source {
   program: Program;
+  locationAt: (offset: number) => Location;
   /** The TSDoc directly above the node starting at `offset`. */
   docAt: (offset: number) => Doc | undefined;
   /** The start of the innermost statement around a 1-based line and column. */
@@ -37,6 +40,10 @@ export function parse(file: string): Source {
 
   return {
     program,
+    locationAt(offset) {
+      const index = lineStarts.findLastIndex((start) => start <= offset);
+      return { file, line: index + 1, column: offset - (lineStarts[index] ?? 0) + 1 };
+    },
     docAt(offset) {
       const comment = docs.findLast((candidate) => candidate.end <= offset);
       return comment && text.slice(comment.end, offset).trim() === ""
