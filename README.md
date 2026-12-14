@@ -69,11 +69,12 @@ Write a `/** ... */` comment directly above the export, suite, or test.
 Put prose first, then each tag on its own line. The prose defines a term or
 describes a capability, rule, or limit.
 
-| Tag          | Where | Purpose                                    |
-| ------------ | ----- | ------------------------------------------ |
-| `@spexName`  | Term  | Override the name derived from the export. |
-| `@spexAvoid` | Term  | List competing names to avoid.             |
-| `@spexUntil` | Limit | State when the limit can be lifted.        |
+| Tag          | Where                                     | Purpose                                    |
+| ------------ | ----------------------------------------- | ------------------------------------------ |
+| `@spexName`  | Term                                      | Override the name derived from the export. |
+| `@spexAvoid` | Term                                      | List competing names to avoid.             |
+| `@spexUntil` | Limit                                     | State when the limit can be lifted.        |
+| `@spexKey`   | Term, capability, rule, example, or limit | Match the item across renames.             |
 
 **Upgrading:** Replace `@name`, `@avoid`, and `@until` with `@spexName`,
 `@spexAvoid`, and `@spexUntil`. Spex ignores unprefixed tags, including the
@@ -90,9 +91,9 @@ pnpm exec spex check terms
 before printing anything. Errors go to stderr with a diagnostic code and a
 source location when available. An invalid spec exits with status 1.
 
-- **Core checks** apply to every adapter and to saved JSON. Names must be
-  nonblank and unique among siblings. Terms need definitions, capabilities
-  need rules, and only limits can have an `until` condition.
+- **Core checks** apply to every adapter and to saved JSON. Names and matching
+  keys must each be nonblank and unique among siblings. Terms need definitions,
+  capabilities need rules, and only limits can have an `until` condition.
 - **TypeScript** expects named types, interfaces, or individual `const` exports.
   Document a schema and its same-named type once, on either declaration.
 - **Vitest** reports tests outside a capability, suites where examples belong,

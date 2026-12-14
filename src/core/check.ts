@@ -59,15 +59,22 @@ function checkItems(spec: Spec, locations?: Locations): Diagnostic[] {
     const location = locations?.get(item);
     diagnostics.push({ code, message, ...(location && { location }) });
   }
-  function names(items: { name: string }[], kind: string, parent = "") {
+  function names(items: { name: string; key?: string }[], kind: string, parent = "") {
     const seen = new Set<string>();
+    const keys = new Set<string>();
     for (const item of items) {
+      const key = item.key ?? item.name;
       if (!item.name.trim()) {
         report(item, "spex/empty-name", `Empty ${kind} name${parent}.`);
       } else if (seen.has(item.name)) {
         report(item, "spex/duplicate-name", `Duplicate ${kind} "${item.name}"${parent}.`);
+      } else if (!key.trim()) {
+        report(item, "spex/empty-key", `Empty key for ${kind} "${item.name}"${parent}.`);
+      } else if (keys.has(key)) {
+        report(item, "spex/duplicate-key", `Duplicate ${kind} key "${key}"${parent}.`);
       }
       seen.add(item.name);
+      keys.add(key);
     }
   }
   function rules(items: Rule[], parent = "") {

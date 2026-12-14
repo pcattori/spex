@@ -41,7 +41,7 @@ function fixture(file: string, text: string) {
   return root;
 }
 
-test.fails("TypeScript terms use exported names, definitions and naming tags", async () => {
+test("TypeScript terms use exported names, definitions and naming tags", async () => {
   const root = fixture(
     "domain.ts",
     ts`

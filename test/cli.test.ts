@@ -234,7 +234,7 @@ test("check reports unknown Spex tags on terms without policing other tags", () 
   expect(result.stderr).not.toContain("@see");
 });
 
-test.fails("check reports skipped, misplaced, and duplicate Vitest tasks at their declarations", () => {
+test("check reports skipped, misplaced, and duplicate Vitest tasks at their declarations", () => {
   const root = project(ts`
     import { capabilities } from "${pathToFileURL(path.resolve("src/vitest.ts")).href}";
     export default { capabilities: capabilities("books.test.ts") };
@@ -459,21 +459,16 @@ test("diff reports a whole added capability once, with all its rules and example
   `);
 });
 
-test.fails("diff rejects blank and duplicate keys in saved baselines", () => {
-  const root = project("export default { terms: () => [] };");
-  const limits = [" ", "x", "x"].map((key, index) => ({ name: String(index), key, examples: [] }));
-  writeFileSync(path.join(root, "base.json"), JSON.stringify({ limits }));
-  const result = spex(root, "diff", "base.json");
-  expect(result.status).toBe(1);
-  expect(result.stderr).toContain("spex/empty-key");
-  expect(result.stderr).toContain("spex/duplicate-key");
-});
-
 test.each([
   ["not json", "JSON"],
   ['{"terms":false}', "terms"],
   ['{"term":[]}', "term"],
   ['{"terms":[{"name":"Book","definition":""}]}', "spex/missing-definition"],
+  ['{"limits":[{"name":"One","key":" ","examples":[]}]}', "spex/empty-key"],
+  [
+    '{"limits":[{"name":"One","key":"x","examples":[]},{"name":"Two","key":"x","examples":[]}]}',
+    "spex/duplicate-key",
+  ],
   ['{"limits":[{"name":"One","examples":[]},{"name":"One","examples":[]}]}', "spex/duplicate-name"],
 ])("diff rejects an invalid baseline: %s", (text, problem) => {
   const root = project("export default { terms: () => [] };");

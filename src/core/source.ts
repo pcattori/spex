@@ -11,6 +11,7 @@ export interface Doc {
 }
 
 const tags = {
+  spexKey: "key",
   spexName: "name",
   spexAvoid: "avoid",
   spexUntil: "until",
@@ -31,7 +32,7 @@ export function spexTags(
       continue;
     }
     const field = tags[tag as keyof typeof tags];
-    if (kind !== (field === "until" ? "rule" : "term")) {
+    if (field !== "key" && kind !== (field === "until" ? "rule" : "term")) {
       context?.report({
         code: "spex/unexpected-tag",
         message: `Unexpected @${tag} on ${kind}.`,
