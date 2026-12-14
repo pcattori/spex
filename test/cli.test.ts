@@ -212,7 +212,29 @@ test("check validates selected sections and scopes duplicates to siblings", () =
   expect(result.stderr).toContain("spex/duplicate-name");
 });
 
-test("check reports skipped, misplaced, and duplicate Vitest tasks at their declarations", () => {
+test.fails("check reports unknown Spex tags on terms without policing other tags", () => {
+  const root = project(ts`
+    import { terms } from "${pathToFileURL(path.resolve("src/typescript.ts")).href}";
+    export default { terms: terms("domain.ts") };
+  `);
+  writeFileSync(
+    path.join(root, "domain.ts"),
+    ts`
+      /**
+       * A book.
+       * @spexNmae Novel
+       * @see Author
+       */
+      export type Book = string;
+    `,
+  );
+  const result = spex(root, "check");
+  expect(result.status).toBe(1);
+  expect(result.stderr).toMatch(/domain.ts:6:1.*@spexNmae.*spex\/unknown-tag/);
+  expect(result.stderr).not.toContain("@see");
+});
+
+test.fails("check reports skipped, misplaced, and duplicate Vitest tasks at their declarations", () => {
   const root = project(ts`
     import { capabilities } from "${pathToFileURL(path.resolve("src/vitest.ts")).href}";
     export default { capabilities: capabilities("books.test.ts") };
@@ -229,8 +251,14 @@ test("check reports skipped, misplaced, and duplicate Vitest tasks at their decl
           describe("extra suite", () => { test.todo("example"); });
         });
         test.todo("A card is required");
-        /** @until Tomorrow */
+        /** @spexUntil Tomorrow */
         test.todo("Books only");
+        describe("Renewals", () => {
+          /** @spexKye example */
+          test.todo("A renewal");
+        });
+        /** @spexName Wrong place */
+        test.todo("Author required");
       });
     `,
   );
@@ -241,6 +269,8 @@ test("check reports skipped, misplaced, and duplicate Vitest tasks at their decl
   expect(result.stderr).toMatch(/books.test.ts:6:\d+.*vitest\/unexpected-suite/);
   expect(result.stderr).toMatch(/books.test.ts:8:\d+.*spex\/duplicate-name/);
   expect(result.stderr).toMatch(/books.test.ts:10:\d+.*spex\/unexpected-until/);
+  expect(result.stderr).toMatch(/books.test.ts:13:\d+.*@spexKye.*spex\/unknown-tag/);
+  expect(result.stderr).toMatch(/books.test.ts:16:\d+.*@spexName.*spex\/unexpected-tag/);
 });
 
 test("diff requires a baseline and never compares an ambiguous current spec", () => {
