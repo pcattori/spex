@@ -32,3 +32,17 @@ jobs:
       - run: pnpm exec vp run build
       - run: pnpm pack --out spex.tgz
       - run: node test/smoke.ts spex.tgz
+
+  preview:
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1
+        with:
+          require-lockfile: true
+      - run: pnpm exec vp run build
+      - run: pnpm exec pkg-pr-new publish --pnpm --previewVersion --commentWithDev --packageManager=pnpm

@@ -28,6 +28,7 @@
     "@tsconfig/strictest": "2.0.9",
     "@types/node": "26.6.12",
     "dedent": "1.7.2",
+    "pkg-pr-new": "0.0.95",
     "vite-plus": "1.10.0",
     "vitest": "5.1.2"
   },
