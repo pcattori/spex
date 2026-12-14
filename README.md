@@ -76,9 +76,7 @@ describes a capability, rule, or limit.
 | `@spexUntil` | Limit                                     | State when the limit can be lifted.        |
 | `@spexKey`   | Term, capability, rule, example, or limit | Match the item across renames.             |
 
-**Upgrading:** Replace `@name`, `@avoid`, and `@until` with `@spexName`,
-`@spexAvoid`, and `@spexUntil`. Spex ignores unprefixed tags, including the
-old spellings. Unknown or misplaced `@spex` tags fail validation.
+Unknown or misplaced `@spex` tags fail validation. Spex ignores other tags.
 
 ## Check a spec
 
@@ -98,7 +96,8 @@ source location when available. An invalid spec exits with status 1.
   Document a schema and its same-named type once, on either declaration.
 - **Vitest** reports tests outside a capability, suites where examples belong,
   and skipped tasks. Use `todo` for pending behavior. A rule can be a single
-  test or a suite of examples.
+  test or a suite of examples. Each `test.each` row is a separate rule directly
+  under a capability, or an example inside a rule suite.
 
 Custom adapters can use the optional second argument to `report` a diagnostic
 or `locate` a returned item. Locations stay out of the JSON:
@@ -148,9 +147,6 @@ If the baseline said “A loan lasts two weeks”, `--format md` shows:
 - name: A loan lasts two weeks
 + name: A loan lasts three weeks
 ```
-
-When comparing against an unkeyed baseline, use the old name as the key
-to match it. A new, different key counts as a replacement.
 
 JSON output is an array of changes. Each `path` alternates collection names
 and matching keys. Additions include the full `after` item, removals the full
