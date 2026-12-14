@@ -46,3 +46,7 @@ vp run build   # build dist/ with vp pack
 
 Projects that link to spex use `dist/`, so rebuild after a change, or keep
 `vp pack --watch` running.
+
+## License
+
+[MIT](LICENSE)

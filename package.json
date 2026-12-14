@@ -1,8 +1,14 @@
 {
   "name": "@pcattori/spex",
-  "private": true,
+  "version": "0.1.0-alpha.0",
+  "description": "Render a spec from TypeScript types and Vitest suites as JSON or Markdown.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pcattori/spex.git"
+  },
   "bin": {
-    "spex": "./dist/cli.mjs"
+    "spex": "dist/cli.mjs"
   },
   "files": [
     "dist"
@@ -38,6 +44,9 @@
       "name": "node",
       "version": "26"
     }
+  },
+  "engines": {
+    "node": "^22.18.0 || >=24.0.0"
   },
   "packageManager": "pnpm@12.29.0"
 }
