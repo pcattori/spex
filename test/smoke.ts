@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -94,6 +94,29 @@ try {
     spex("terms", "--format", "md").trim(),
     "# Glossary\n\n**Book**: A work in the catalog.",
   );
+  assert.equal(spex("check"), "");
+  writeFileSync(path.join(cwd, "baseline.json"), spex());
+  const tests = path.join(cwd, "library.test.ts");
+  writeFileSync(
+    tests,
+    readFileSync(tests, "utf8").replace("test bodies must not run", "changed test body"),
+  );
+  assert.deepEqual(JSON.parse(spex("diff", "baseline.json")), []);
+  writeFileSync(
+    path.join(cwd, "domain.ts"),
+    ts`
+      /** A published work in the catalog. */
+      export type Book = { title: string };
+    `,
+  );
+  assert.deepEqual(JSON.parse(spex("diff", "baseline.json", "terms")), [
+    {
+      kind: "modified",
+      path: ["terms", "Book"],
+      before: { definition: "A work in the catalog." },
+      after: { definition: "A published work in the catalog." },
+    },
+  ]);
 } finally {
   rmSync(cwd, { recursive: true, force: true });
 }

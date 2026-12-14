@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import type { Adapter, Term } from "./core/model.ts";
+import type { Adapter, AdapterContext, Term } from "./core/model.ts";
 import { parse } from "./core/source.ts";
 
 /**
@@ -10,37 +10,63 @@ import { parse } from "./core/source.ts";
  * schema and its inferred type share a name, so they're one term.
  */
 export function terms(file: string): Adapter<Term[]> {
-  return (root) => readTerms(path.resolve(root, file));
+  return (root, context) => readTerms(path.resolve(root, file), context);
 }
 
-function readTerms(file: string): Term[] {
+function readTerms(file: string, context?: AdapterContext): Term[] {
   const source = parse(file);
   const byIdentifier = new Map<string, Term>();
+  const documented = new Set<string>();
   for (const node of source.program.body) {
-    if (node.type !== "ExportNamedDeclaration" || !node.declaration) {
+    if (!node.type.startsWith("Export")) continue;
+    const location = source.locationAt(node.start);
+    const declaration = node.type === "ExportNamedDeclaration" && node.declaration;
+    if (
+      declaration &&
+      declaration.type === "VariableDeclaration" &&
+      declaration.declarations.length > 1
+    ) {
+      context?.report({
+        code: "typescript/multiple-declarations",
+        message: "Export each term separately so its documentation is unambiguous.",
+        location,
+      });
       continue;
     }
-    const { declaration } = node;
     const identifier =
-      declaration.type === "VariableDeclaration"
+      declaration && declaration.type === "VariableDeclaration" && declaration.kind === "const"
         ? declaration.declarations[0]?.id
-        : "id" in declaration
+        : declaration &&
+            (declaration.type === "TSTypeAliasDeclaration" ||
+              declaration.type === "TSInterfaceDeclaration")
           ? declaration.id
           : undefined;
     if (identifier?.type !== "Identifier") {
+      context?.report({
+        code: "typescript/unsupported-export",
+        message: "Expected a named type, interface, or const schema export.",
+        location,
+      });
       continue;
     }
     const doc = source.docAt(node.start);
-    const known = byIdentifier.get(identifier.name);
-    if (known?.definition || (known && !doc)) {
-      continue;
+    if (doc && documented.has(identifier.name)) {
+      context?.report({
+        code: "typescript/ambiguous-documentation",
+        message: `Document only one declaration of "${identifier.name}".`,
+        location,
+      });
     }
+    if (doc) documented.add(identifier.name);
+    if (byIdentifier.has(identifier.name) && !doc) continue;
     const avoid = doc?.tags.get("avoid");
-    byIdentifier.set(identifier.name, {
+    const term = {
       name: doc?.tags.get("name") ?? words(identifier.name),
       definition: doc?.description ?? "",
       ...(avoid === undefined ? {} : { avoid }),
-    });
+    };
+    context?.locate(term, location);
+    byIdentifier.set(identifier.name, term);
   }
   return [...byIdentifier.values()];
 }

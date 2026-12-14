@@ -1,6 +1,6 @@
 # spex
 
-Renders a spec from the code that defines it.
+Render, check, and compare specs from the code that defines them.
 
 - **Terms** come from TypeScript types and their TSDoc.
 - **Capabilities, rules and limits** come from Vitest suites.
@@ -62,6 +62,78 @@ export type Book = { title: string };
 
 **Book**: A work in the catalog.
 ```
+
+## Check a spec
+
+```sh
+pnpm exec spex check
+pnpm exec spex check terms
+```
+
+`check` is silent on success. All commands validate the selected sections
+before printing anything. Errors go to stderr with a diagnostic code and a
+source location when available. An invalid spec exits with status 1.
+
+- **Core checks** apply to every adapter and to saved JSON. Names must be
+  nonblank and unique among siblings. Terms need definitions, capabilities
+  need rules, and only limits can have an `until` condition.
+- **TypeScript** expects named types, interfaces, or individual `const` exports.
+  Document a schema and its same-named type once, on either declaration.
+- **Vitest** reports tests outside a capability, suites where examples belong,
+  and skipped tasks. Use `todo` for pending behavior. A rule can be a single
+  test or a suite of examples.
+
+Custom adapters can use the optional second argument to `report` a diagnostic
+or `locate` a returned item. Locations stay out of the JSON:
+
+```ts
+export default defineConfig({
+  terms(root, context) {
+    const term = { name: "Book", definition: "A work in the catalog." };
+    context?.locate(term, { file: `${root}/catalog.txt`, line: 1, column: 1 });
+    return [term];
+  },
+});
+```
+
+## Compare specs
+
+Save the spec before editing, then compare the current package with that file:
+
+```sh
+pnpm exec spex > baseline.json
+# After making changes:
+pnpm exec spex diff baseline.json
+pnpm exec spex diff baseline.json capabilities --format md
+```
+
+In CI, generate the JSON at the base revision and pass it as an artifact to
+the job that checks the new revision. Spex doesn't need Git or a second checkout.
+Relative baseline paths start in the invocation directory, even with `--root`.
+
+Spex matches items by exact name within each parent. Reordering items or
+rewriting a test body without changing the collected spec produces no diff.
+Renaming an item or moving it to a different parent produces a removal and
+an addition. Adding or removing a capability shows all its rules and examples
+in one change.
+
+JSON output is an array of changes. Each `path` alternates collection names
+and item names. Additions include the full `after` item, removals the full
+`before` item, and modifications only the fields that changed:
+
+```json
+[
+  {
+    "kind": "modified",
+    "path": ["terms", "Book"],
+    "before": { "definition": "A work in the catalog." },
+    "after": { "definition": "A published work in the catalog." }
+  }
+]
+```
+
+Differences don't fail the command. No changes produces `[]` in JSON or
+`No spec changes.` in Markdown. An invalid baseline fails the command.
 
 ## Development
 

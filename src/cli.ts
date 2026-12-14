@@ -1,17 +1,44 @@
 #!/usr/bin/env node
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
-import { Config, type Spec } from "./core/model.ts";
-import { render } from "./markdown.ts";
+import { collect, validate, type CheckedSpec } from "./core/check.ts";
+import { diff } from "./core/diff.ts";
+import { Config, type Diagnostic, type Spec } from "./core/model.ts";
+import { formatDiagnostics, formatError } from "./diagnostics.ts";
+import { render, renderDiff } from "./markdown.ts";
 
 const sections = Struct.keys(Config.fields);
 const decodeConfig = Schema.decodeUnknownResult(Schema.Struct({ default: Config }));
+const cwd = process.env["INIT_CWD"] ?? process.cwd();
+
+function displayPath(file: string) {
+  return path.relative(cwd, file) || ".";
+}
+
+function report(diagnostics: Diagnostic[], file: string) {
+  console.error(formatDiagnostics(diagnostics, file, cwd));
+  process.exitCode = 1;
+}
+
+function baseline(file: string): CheckedSpec {
+  const input = Result.try({
+    try: (): unknown => JSON.parse(readFileSync(file, "utf8")),
+    catch: (error) => [
+      {
+        code: "spex/invalid-baseline",
+        message: error instanceof SyntaxError ? `Invalid JSON: ${error.message}` : String(error),
+      },
+    ],
+  });
+  return Result.flatMap(input, validate);
+}
 
 async function main() {
   const { positionals, values } = parseArgs({
@@ -24,8 +51,10 @@ async function main() {
   });
   if (values.help) {
     console.log(`Usage: spex [section ...] [--format json|md] [--root <dir>]
+       spex check [section ...] [--root <dir>]
+       spex diff <baseline.json> [section ...] [--format json|md] [--root <dir>]
 
-Print any of: ${sections.join(", ")}. Defaults to all configured sections.
+Print, validate, or compare: ${sections.join(", ")}. Defaults to all configured sections.
 
   --format json|md  Output JSON (default) or Markdown
   --root <dir>      Start looking for spex.config.ts here
@@ -35,41 +64,56 @@ Print any of: ${sections.join(", ")}. Defaults to all configured sections.
   if (values.format !== "json" && values.format !== "md") {
     throw new Error(`Unknown format "${values.format}". Use json or md.`);
   }
+  const command =
+    positionals[0] === "check" || positionals[0] === "diff" ? positionals.shift() : "print";
+  const from = command === "diff" ? positionals.shift() : undefined;
+  if (command === "diff" && !from)
+    throw new Error("Usage: spex diff <baseline.json> [section ...]");
   const unknown = positionals.filter((section) => !Object.hasOwn(Config.fields, section));
   if (unknown.length > 0) {
     throw new Error(`Unknown section "${unknown.join('", "')}". Use ${sections.join(", ")}.`);
   }
 
-  const start = path.resolve(process.env["INIT_CWD"] ?? process.cwd(), values.root);
+  const start = path.resolve(cwd, values.root);
   let root = start;
   while (!existsSync(path.join(root, "spex.config.ts"))) {
     if (root === path.dirname(root)) {
-      throw new Error(`No spex.config.ts in ${start} or a directory above it.`);
+      throw new Error(`No spex.config.ts in ${displayPath(start)} or a directory above it.`);
     }
     root = path.dirname(root);
   }
   const file = path.join(root, "spex.config.ts");
   const decoded = decodeConfig(await import(pathToFileURL(file).href));
-  if (decoded._tag === "Failure") {
-    throw new Error(`${file}: ${decoded.failure.message}`);
+  if (Result.isFailure(decoded)) {
+    throw new Error(`${displayPath(file)}: ${decoded.failure.message}`);
   }
   const config = decoded.success.default;
   const selected = sections.filter((section) =>
     positionals.length ? positionals.includes(section) : config[section],
   );
-  const adapters = selected.map((section) => {
-    const adapter = config[section];
-    if (!adapter) throw new Error(`${file} has no ${section} adapter.`);
-    return { section, adapter };
-  });
-  const entries = await Promise.all(
-    adapters.map(async ({ section, adapter }) => [section, await adapter(root)] as const),
-  );
-  const spec: Spec = Object.fromEntries(entries);
+  for (const section of selected) {
+    if (!config[section]) throw new Error(`${displayPath(file)} has no ${section} adapter.`);
+  }
+  let previous: Spec | undefined;
+  if (from) {
+    const source = path.resolve(cwd, from);
+    const result = baseline(source);
+    if (Result.isFailure(result)) return report(result.failure, source);
+    previous = positionals.length ? Struct.pick(result.success, selected) : result.success;
+  }
+  const current = await collect(Struct.pick(config, selected), root);
+  if (Result.isFailure(current)) return report(current.failure, file);
+  if (command === "check") return;
+  const spec = current.success;
+  if (previous) {
+    const changes = diff(previous, spec);
+    console.log(values.format === "md" ? renderDiff(changes) : JSON.stringify(changes, null, 2));
+    return;
+  }
   console.log(values.format === "md" ? render(spec) : JSON.stringify(spec, null, 2));
 }
 
 await main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : String(error));
+  console.error(formatError(error));
   process.exitCode = 1;
 });

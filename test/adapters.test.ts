@@ -3,13 +3,36 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import dedent from "dedent";
+import * as Result from "effect/Result";
 import { expect, onTestFinished, test } from "vitest";
 
+import { collect } from "../src/core/check.ts";
 import * as markdown from "../src/markdown.ts";
 import * as typescript from "../src/typescript.ts";
 
 const ts = dedent;
 const md = dedent;
+
+test("collection returns only diagnostics when any section fails", async () => {
+  const result = await collect(
+    {
+      terms: () => [{ name: "Book", definition: "A work." }],
+      capabilities: () => [{ name: "Borrow", rules: [] }],
+      limits: () => {
+        throw new Error("Unavailable");
+      },
+    },
+    process.cwd(),
+  );
+  expect(Result.isFailure(result)).toBe(true);
+  expect(result).not.toHaveProperty("success");
+  if (Result.isFailure(result)) {
+    expect(result.failure.map((issue) => issue.code)).toEqual([
+      "spex/empty-capability",
+      "spex/adapter-error",
+    ]);
+  }
+});
 
 function fixture(file: string, text: string) {
   const root = mkdtempSync(path.join(tmpdir(), "spex-"));

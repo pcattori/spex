@@ -1,0 +1,145 @@
+import * as Array from "effect/Array";
+import * as Result from "effect/Result";
+import * as SchemaIssue from "effect/SchemaIssue";
+import * as SchemaParser from "effect/SchemaParser";
+import * as Struct from "effect/Struct";
+
+import {
+  type Config,
+  Spec,
+  type AdapterContext,
+  type Diagnostic,
+  type Location,
+  type Rule,
+} from "./model.ts";
+
+const decode = SchemaParser.decodeUnknownResult(Spec, { errors: "all", onExcessProperty: "error" });
+const format = SchemaIssue.makeFormatterStandardSchemaV1();
+
+export type CheckedSpec = Result.Result<Spec, Diagnostic[]>;
+type Locations = WeakMap<object, Location>;
+
+function nearestLocation(input: unknown, path: PropertyKey[], locations?: Locations) {
+  if (!locations) return;
+  let current = input;
+  let location = current && typeof current === "object" ? locations.get(current) : undefined;
+  for (const key of path) {
+    if (!current || typeof current !== "object" || !Object.hasOwn(current, key)) break;
+    current = Reflect.get(current, key);
+    if (current && typeof current === "object") location = locations.get(current) ?? location;
+  }
+  return location;
+}
+
+export function validate(input: unknown, locations?: Locations): CheckedSpec {
+  const decoded = decode(input);
+  if (Result.isFailure(decoded)) {
+    return Result.fail(
+      format(decoded.failure).issues.map((issue) => {
+        const path = (issue.path ?? []).map((segment) =>
+          typeof segment === "object" ? segment.key : segment,
+        );
+        const location = nearestLocation(input, path, locations);
+        return {
+          code: "spex/invalid-spec",
+          message: issue.message,
+          path,
+          ...(location && { location }),
+        };
+      }),
+    );
+  }
+  const diagnostics = checkItems(input as Spec, locations);
+  return diagnostics.length ? Result.fail(diagnostics) : Result.succeed(decoded.success);
+}
+
+function checkItems(spec: Spec, locations?: Locations): Diagnostic[] {
+  const diagnostics: Diagnostic[] = [];
+  function report(item: object, code: string, message: string) {
+    const location = locations?.get(item);
+    diagnostics.push({ code, message, ...(location && { location }) });
+  }
+  function names(items: { name: string }[], kind: string, parent = "") {
+    const seen = new Set<string>();
+    for (const item of items) {
+      if (!item.name.trim()) {
+        report(item, "spex/empty-name", `Empty ${kind} name${parent}.`);
+      } else if (seen.has(item.name)) {
+        report(item, "spex/duplicate-name", `Duplicate ${kind} "${item.name}"${parent}.`);
+      }
+      seen.add(item.name);
+    }
+  }
+  function rules(items: Rule[], parent = "") {
+    names(items, parent ? "rule" : "limit", parent);
+    for (const rule of items) {
+      if (parent && rule.until !== undefined) {
+        report(
+          rule,
+          "spex/unexpected-until",
+          `Only limits can have an until condition: "${rule.name}"${parent}.`,
+        );
+      }
+      names(rule.examples, "example", ` in "${rule.name}"${parent}`);
+    }
+  }
+  names(spec.terms ?? [], "term");
+  for (const term of spec.terms ?? []) {
+    if (!term.definition.trim()) {
+      report(term, "spex/missing-definition", `Missing definition for term "${term.name}".`);
+    }
+  }
+  names(spec.capabilities ?? [], "capability");
+  for (const capability of spec.capabilities ?? []) {
+    if (!capability.rules.length) {
+      report(capability, "spex/empty-capability", `Capability "${capability.name}" has no rules.`);
+    }
+    rules(capability.rules, ` in "${capability.name}"`);
+  }
+  rules(spec.limits ?? []);
+  return diagnostics;
+}
+
+async function collectSection(
+  config: Config,
+  section: keyof Config,
+  root: string,
+): Promise<CheckedSpec> {
+  const locations: Locations = new WeakMap();
+  const issues: Diagnostic[] = [];
+  const context: AdapterContext = {
+    report: (diagnostic) => issues.push(diagnostic),
+    locate: (item, location) => locations.set(item, location),
+  };
+  const adapter = config[section];
+  if (!adapter)
+    return Result.fail([{ code: "spex/adapter-error", message: `Missing ${section} adapter.` }]);
+  let items;
+  try {
+    items = await adapter(root, context);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const file =
+      error instanceof Error && "path" in error && typeof error.path === "string"
+        ? error.path
+        : undefined;
+    issues.push({
+      code: "spex/adapter-error",
+      message: `${section}: ${message}`,
+      ...(file && { location: { file } }),
+    });
+    return Result.fail(issues);
+  }
+  const checked = validate({ [section]: items }, locations);
+  if (Result.isFailure(checked)) issues.push(...checked.failure);
+  return issues.length ? Result.fail(issues) : checked;
+}
+
+export async function collect(config: Config, root: string): Promise<CheckedSpec> {
+  const results = await Promise.all(
+    Struct.keys(config).map((section) => collectSection(config, section, root)),
+  );
+  const [sections, failures] = Array.separate(results);
+  if (failures.length) return Result.fail(failures.flat());
+  return Result.succeed(sections.reduce<Spec>((spec, section) => ({ ...spec, ...section }), {}));
+}
