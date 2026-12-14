@@ -294,7 +294,7 @@ test("diff requires a baseline and never compares an ambiguous current spec", ()
   }
 });
 
-test.fails("diff matches keyed Vitest items without repeating unchanged examples", () => {
+test("diff matches keyed Vitest items without repeating unchanged examples", () => {
   const root = project(ts`
     import { capabilities } from "${pathToFileURL(path.resolve("src/vitest.ts")).href}";
     export default { capabilities: capabilities("books.test.ts") };
@@ -345,7 +345,7 @@ test.fails("diff matches keyed Vitest items without repeating unchanged examples
   `);
 });
 
-test.fails("diff falls back to names in old baselines and treats a different key as a replacement", () => {
+test("diff falls back to names in old baselines and treats a different key as a replacement", () => {
   const root = project(ts`
     export default {
       terms: () => [
