@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import type { TestCase, TestModule, TestSuite } from "vitest/node";
 
 import type { Adapter, AdapterContext, Capability, Example, Location, Rule } from "./core/model.ts";
-import { parse, spexTags, type Doc } from "./core/source.ts";
+import { fileAdapter, parse, spexTags, type Doc } from "./core/source.ts";
 
 interface Node {
   name: string;
@@ -24,7 +24,7 @@ const limitsSuite = /^limits$/iu;
  * are its examples; a test inside it is a rule with no examples.
  */
 export function capabilities(file: string): Adapter<Capability[]> {
-  return async (root, context) => {
+  return fileAdapter(file, async (root, context) => {
     const result: Capability[] = [];
     for (const node of await tree(root, file)) {
       if (!node.children) {
@@ -45,15 +45,15 @@ export function capabilities(file: string): Adapter<Capability[]> {
       }
     }
     return result;
-  };
+  });
 }
 
 /** Each top-level suite or test is a limit, shaped like a rule. */
 export function limits(file: string): Adapter<Rule[]> {
-  return async (root, context) => {
+  return fileAdapter(file, async (root, context) => {
     const top = await tree(root, file);
     return rules(top.find((node) => limitsSuite.test(node.name))?.children ?? top, context);
-  };
+  });
 }
 
 const batches = new Map<string, { files: Set<string>; trees: Promise<Map<string, Node[]>> }>();

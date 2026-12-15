@@ -55,7 +55,10 @@ function adapter<T>() {
 }
 
 /** Reads one section of a spec from the package at `root`. */
-export type Adapter<T> = (root: string, context?: AdapterContext) => T | Promise<T>;
+export interface Adapter<T> {
+  (root: string, context?: AdapterContext): T | Promise<T>;
+  readonly files?: readonly string[];
+}
 
 export interface AdapterContext {
   report: (diagnostic: Diagnostic) => void;

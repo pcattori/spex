@@ -2,7 +2,11 @@ import { readFileSync } from "node:fs";
 
 import { parseSync, Visitor, type Comment, type Program } from "oxc-parser";
 
-import type { AdapterContext, Location } from "./model.ts";
+import type { Adapter, AdapterContext, Location } from "./model.ts";
+
+export function fileAdapter<T>(file: string, read: Adapter<T>): Adapter<T> {
+  return Object.assign(read, { files: [file] });
+}
 
 /** A TSDoc comment's prose, as paragraphs, and its tags by name. */
 export interface Doc {
