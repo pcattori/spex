@@ -156,8 +156,9 @@ function renderRule(rule: Rule): string[] {
     out.push(`  ${paragraph}`, "");
   }
   for (const example of rule.examples) {
-    out.push(`  ${sentence(example.name)}${example.todo ? " _Not built yet._" : ""}`, "");
+    out.push(`  - ${example.name}${example.todo ? " _Not built yet._" : ""}`);
   }
+  if (rule.examples.length) out.push("");
   if (rule.until) {
     out.push(`  _Until:_ ${rule.until}`, "");
   }
