@@ -40,10 +40,14 @@ export default defineConfig({
 Then, from that package or any directory inside it:
 
 ```sh
-pnpm exec spex                                   # every section, as JSON
-pnpm exec spex terms                             # only the terms
-pnpm exec spex capabilities limits --format md   # Markdown
+pnpm exec spex                                        # every section, as JSON
+pnpm exec spex --section terms                        # only the terms
+pnpm exec spex -s capabilities -s limits --format md   # Markdown
 ```
+
+Repeat `--section` (or `-s`) to select multiple sections. Spex runs only the
+selected adapters, once each, in the usual section order. Omit the flag to
+read all configured sections.
 
 `--root <dir>` points spex at another package. It collects test files without
 running them, using the package's own Vitest.
@@ -55,7 +59,7 @@ For example, given this export in `src/domain.ts`:
 export type Book = { title: string };
 ```
 
-`pnpm exec spex terms --format md` prints:
+`pnpm exec spex -s terms --format md` prints:
 
 ```md
 # Glossary
@@ -82,7 +86,7 @@ Unknown or misplaced `@spex` tags fail validation. Spex ignores other tags.
 
 ```sh
 pnpm exec spex check
-pnpm exec spex check terms
+pnpm exec spex check -s terms
 ```
 
 `check` is silent on success. All commands validate the selected sections
@@ -120,7 +124,7 @@ Save the spec before editing, then compare the current package with that file:
 pnpm exec spex > baseline.json
 # After making changes:
 pnpm exec spex diff baseline.json
-pnpm exec spex diff baseline.json capabilities --format md
+pnpm exec spex diff baseline.json -s capabilities --format md
 ```
 
 In CI, generate the JSON at the base revision and pass it as an artifact to

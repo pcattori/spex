@@ -45,7 +45,7 @@ try {
     `,
   );
   const terms = [{ name: "Book", definition: "A work in the catalog." }];
-  assert.deepEqual(JSON.parse(spex("terms")), { terms });
+  assert.deepEqual(JSON.parse(spex("--section", "terms")), { terms });
 
   execFileSync("pnpm", ["add", "-D", `vitest@${manifest.devDependencies.vitest}`], {
     cwd,
@@ -95,7 +95,7 @@ try {
     ],
   });
   assert.equal(
-    spex("terms", "--format", "md").trim(),
+    spex("-s", "terms", "--format", "md").trim(),
     "# Glossary\n\n**Book**: A work in the catalog.",
   );
   assert.equal(spex("check"), "");
@@ -113,7 +113,7 @@ try {
       export type Book = { title: string };
     `,
   );
-  assert.deepEqual(JSON.parse(spex("diff", "baseline.json", "terms")), [
+  assert.deepEqual(JSON.parse(spex("diff", "baseline.json", "-s", "terms")), [
     {
       kind: "modified",
       path: ["terms", "Book"],
