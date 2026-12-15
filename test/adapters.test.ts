@@ -116,6 +116,32 @@ test("Markdown joins wrapped lines but preserves rule paragraphs", async () => {
   ]);
 });
 
+test("Markdown renders example names verbatim as nested bullets", () => {
+  const output = markdown.render({
+    limits: [
+      {
+        name: "only printed books are available",
+        description: "The catalog still lists digital formats.",
+        examples: [{ name: "ePub" }, { name: "an audiobook", todo: true }, { name: "PDF?" }],
+        until: "Digital lending launches.",
+      },
+    ],
+  });
+  expect(output.trimEnd()).toBe(md`
+    # Limits
+
+    - **Only printed books are available.**
+
+      The catalog still lists digital formats.
+
+      - ePub
+      - an audiobook _Not built yet._
+      - PDF?
+
+      _Until:_ Digital lending launches.
+  `);
+});
+
 test("Markdown reads the condition that lifts a limit", async () => {
   const root = fixture(
     "limits.md",
