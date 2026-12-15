@@ -1,7 +1,7 @@
 import path from "node:path";
 
 import type { Adapter, AdapterContext, Term } from "./core/model.ts";
-import { parse, spexTags } from "./core/source.ts";
+import { fileAdapter, parse, spexTags } from "./core/source.ts";
 
 /**
  * Reads every export of a domain module as a term. The name comes from the
@@ -10,7 +10,7 @@ import { parse, spexTags } from "./core/source.ts";
  * schema and its inferred type share a name, so they're one term.
  */
 export function terms(file: string): Adapter<Term[]> {
-  return (root, context) => readTerms(path.resolve(root, file), context);
+  return fileAdapter(file, (root, context) => readTerms(path.resolve(root, file), context));
 }
 
 function readTerms(file: string, context?: AdapterContext): Term[] {

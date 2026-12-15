@@ -57,7 +57,7 @@ test("repeated section flags select each adapter once in section order", () => {
   expect(spec.limits).toEqual([{ name: "Limit 1", examples: [] }]);
 });
 
-test.fails("files lists the selected sections' sources once without running adapters", () => {
+test("files lists the selected sections' sources once without running adapters", () => {
   const root = project(ts`
     import { terms } from "${pathToFileURL(path.resolve("src/typescript.ts")).href}";
     import * as vitest from "${pathToFileURL(path.resolve("src/vitest.ts")).href}";
@@ -75,7 +75,7 @@ test.fails("files lists the selected sections' sources once without running adap
   }
 });
 
-test.fails("files combines overlapping declarations and skips adapters without files", () => {
+test("files combines overlapping declarations and skips adapters without files", () => {
   const root = project(ts`
     import path from "node:path";
     function read() { throw new Error("must not collect"); }
@@ -95,7 +95,21 @@ test.fails("files combines overlapping declarations and skips adapters without f
   expect(JSON.parse(spex(root, "files", "-s", "limits").stdout)).toEqual([]);
 });
 
-test.fails("files lists Markdown sources without reading them", () => {
+test("files rejects malformed declarations only in selected sections", () => {
+  const root = project(ts`
+    export default {
+      terms: Object.assign(() => [], { files: ["domain.ts", 42] }),
+      limits: Object.assign(() => [], { files: ["limits.ts"] }),
+    };
+  `);
+  expect(JSON.parse(spex(root, "files", "-s", "limits").stdout)).toEqual(["limits.ts"]);
+  const result = spex(root, "files");
+  expect(result.status).toBe(1);
+  expect(result.stdout).toBe("");
+  expect(result.stderr).toContain("terms.files");
+});
+
+test("files lists Markdown sources without reading them", () => {
   const root = project(ts`
     import * as md from "${pathToFileURL(path.resolve("src/markdown.ts")).href}";
     export default {
@@ -116,6 +130,8 @@ test.each([
   { args: ["-s", "limits"], message: "no limits adapter" },
   { args: ["terms"], message: "--section" },
   { args: ["check", "terms"], message: "--section" },
+  { args: ["files", "terms"], message: "--section" },
+  { args: ["files", "-s", "limits"], message: "no limits adapter" },
   { args: ["diff", "base.json", "terms"], message: "--section" },
 ])("rejects unsupported or unconfigured requests: $args", ({ args, message }) => {
   const result = spex(project("export default {};"), ...args);

@@ -45,9 +45,9 @@ pnpm exec spex --section terms                        # only the terms
 pnpm exec spex -s capabilities -s limits --format md   # Markdown
 ```
 
-Repeat `--section` (or `-s`) to select multiple sections. Spex runs only the
-selected adapters, once each, in the usual section order. Omit the flag to
-read all configured sections.
+Repeat `--section` (or `-s`) to select multiple sections. Omit the flag to
+select all configured sections. When reading a spec, spex runs only the
+selected adapters, once each, in the usual section order.
 
 `--root <dir>` points spex at another package. It collects test files without
 running them, using the package's own Vitest.
@@ -66,6 +66,38 @@ export type Book = { title: string };
 
 **Book**: A work in the catalog.
 ```
+
+## Find the source files
+
+```sh
+pnpm exec spex files
+pnpm exec spex files -s capabilities -s limits
+```
+
+`spex files` lists the sources declared by the selected adapters. It loads
+`spex.config.ts` without running the adapters, so it doesn't need to read the
+source files or start Vitest. Paths are relative to the directory containing
+the config, even when you run spex from a subdirectory or use `--root`.
+
+For the config above, the second command prints:
+
+```json
+["test/spec/capabilities.test.ts", "test/spec/limits.test.ts"]
+```
+
+The list is sorted. A file shared by several sections appears only once.
+Use `--format md` for a Markdown list.
+
+**Custom adapters** can declare a `files` array on the adapter function:
+
+```ts
+export default defineConfig({
+  terms: Object.assign(readTerms, { files: ["books.ts", "loans.ts"] }),
+});
+```
+
+Adapters without a `files` declaration contribute no paths. Spex doesn't
+follow imports or include test helpers unless an adapter lists them.
 
 ## TSDoc tags
 
@@ -89,9 +121,9 @@ pnpm exec spex check
 pnpm exec spex check -s terms
 ```
 
-`check` is silent on success. All commands validate the selected sections
-before printing anything. Errors go to stderr with a diagnostic code and a
-source location when available. An invalid spec exits with status 1.
+`check` is silent on success. Printing, checking, and comparing a spec all
+validate the selected sections first. Errors go to stderr with a diagnostic
+code and a source location when available. An invalid spec exits with status 1.
 
 - **Core checks** apply to every adapter and to saved JSON. Names and matching
   keys must each be nonblank and unique among siblings. Terms need definitions,

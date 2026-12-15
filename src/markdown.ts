@@ -3,11 +3,11 @@ import path from "node:path";
 
 import type { Change, Item } from "./core/diff.ts";
 import type { Adapter, AdapterContext, Capability, Rule, Spec, Term } from "./core/model.ts";
-import { paragraphs } from "./core/source.ts";
+import { fileAdapter, paragraphs } from "./core/source.ts";
 
 /** Reads a hand-written glossary in the spec skill's format. */
 export function terms(file: string): Adapter<Term[]> {
-  return (root, context) => readGlossary(path.resolve(root, file), context);
+  return fileAdapter(file, (root, context) => readGlossary(path.resolve(root, file), context));
 }
 
 /**
@@ -16,15 +16,15 @@ export function terms(file: string): Adapter<Term[]> {
  * description.
  */
 export function capabilities(file: string): Adapter<Capability[]> {
-  return (root, context) => readBehavior(path.resolve(root, file), context);
+  return fileAdapter(file, (root, context) => readBehavior(path.resolve(root, file), context));
 }
 
 /** Reads hand-written limits in the spec skill's format. */
 export function limits(file: string): Adapter<Rule[]> {
-  return (root, context) => {
+  return fileAdapter(file, (root, context) => {
     const absolute = path.resolve(root, file);
     return readRules(lines(absolute), absolute, context);
-  };
+  });
 }
 
 function lines(file: string): string[] {

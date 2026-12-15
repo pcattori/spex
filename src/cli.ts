@@ -16,6 +16,7 @@ import { render, renderDiff } from "./markdown.ts";
 
 const sections = Struct.keys(Config.fields);
 const decodeConfig = Schema.decodeUnknownResult(Schema.Struct({ default: Config }));
+const isFileList = Schema.is(Schema.Array(Schema.NonEmptyString));
 const cwd = process.env["INIT_CWD"] ?? process.cwd();
 
 function displayPath(file: string) {
@@ -25,6 +26,19 @@ function displayPath(file: string) {
 function report(diagnostics: Diagnostic[], file: string) {
   console.error(formatDiagnostics(diagnostics, file, cwd));
   process.exitCode = 1;
+}
+
+function sourceFiles(config: Config, root: string): string[] {
+  const paths = new Set<string>();
+  for (const section of Struct.keys(config)) {
+    const files = config[section]?.files;
+    if (files === undefined) continue;
+    if (!isFileList(files)) throw new Error(`${section}.files must be an array of nonempty paths.`);
+    for (const file of files) {
+      paths.add(path.relative(root, path.resolve(root, file)).replaceAll(path.sep, "/"));
+    }
+  }
+  return [...paths].sort();
 }
 
 function baseline(file: string): CheckedSpec {
@@ -51,11 +65,12 @@ async function main() {
     },
   });
   if (values.help) {
-    console.log(`Usage: spex [options]
-       spex check [options]
-       spex diff <baseline.json> [options]
+    console.log(`Usage: spex [options]                       Print the spec
+       spex files [options]                 List sources without reading them
+       spex check [options]                 Validate the spec
+       spex diff <baseline.json> [options]  Compare with a saved spec
 
-Print, validate, or compare: ${sections.join(", ")}. Defaults to all configured sections.
+Sections: ${sections.join(", ")}. Defaults to all configured sections.
 
   -s, --section <name>  Read one section. Repeat to select more.
   --format json|md      Output JSON (default) or Markdown
@@ -67,7 +82,9 @@ Print, validate, or compare: ${sections.join(", ")}. Defaults to all configured 
     throw new Error(`Unknown format "${values.format}". Use json or md.`);
   }
   const command =
-    positionals[0] === "check" || positionals[0] === "diff" ? positionals.shift() : "print";
+    positionals[0] === "check" || positionals[0] === "diff" || positionals[0] === "files"
+      ? positionals.shift()
+      : "print";
   const from = command === "diff" ? positionals.shift() : undefined;
   if (command === "diff" && !from) throw new Error("Usage: spex diff <baseline.json> [options]");
   if (positionals.length) {
@@ -101,6 +118,16 @@ Print, validate, or compare: ${sections.join(", ")}. Defaults to all configured 
   for (const section of selected) {
     if (!config[section]) throw new Error(`${displayPath(file)} has no ${section} adapter.`);
   }
+  const adapters = Struct.pick(config, selected);
+  if (command === "files") {
+    const files = sourceFiles(adapters, root);
+    console.log(
+      values.format === "md"
+        ? files.map((file) => `- \`${file}\``).join("\n")
+        : JSON.stringify(files, null, 2),
+    );
+    return;
+  }
   let previous: Spec | undefined;
   if (from) {
     const source = path.resolve(cwd, from);
@@ -108,7 +135,7 @@ Print, validate, or compare: ${sections.join(", ")}. Defaults to all configured 
     if (Result.isFailure(result)) return report(result.failure, source);
     previous = requested.length ? Struct.pick(result.success, selected) : result.success;
   }
-  const current = await collect(Struct.pick(config, selected), root);
+  const current = await collect(adapters, root);
   if (Result.isFailure(current)) return report(current.failure, file);
   if (command === "check") return;
   const spec = current.success;
