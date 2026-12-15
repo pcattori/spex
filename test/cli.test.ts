@@ -41,6 +41,22 @@ test("finds the nearest config and runs only the selected adapters", () => {
   });
 });
 
+test.fails("repeated section flags select each adapter once in section order", () => {
+  const root = project(ts`
+    let calls = 0;
+    export default {
+      terms: () => [{ name: "Book", definition: "A work." }],
+      capabilities: () => { throw new Error("not selected"); },
+      limits: () => [{ name: "Limit " + ++calls, examples: [] }],
+    };
+  `);
+  const result = spex(root, "-s", "limits", "--section", "terms", "--section", "limits");
+  expect(result.status, result.stderr).toBe(0);
+  const spec = JSON.parse(result.stdout);
+  expect(Object.keys(spec)).toEqual(["terms", "limits"]);
+  expect(spec.limits).toEqual([{ name: "Limit 1", examples: [] }]);
+});
+
 test.each([
   { args: ["--format", "html"], message: "Unknown format" },
   { args: ["rules"], message: "Unknown section" },
