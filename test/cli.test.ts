@@ -34,17 +34,37 @@ test("finds the nearest config and runs only the selected adapters", () => {
   `);
   const nested = path.join(root, "nested");
   mkdirSync(nested);
-  const result = spex(nested, "terms");
+  const result = spex(nested, "--section", "terms");
   expect(result.status, result.stderr).toBe(0);
   expect(JSON.parse(result.stdout)).toEqual({
     terms: [{ name: "Book", definition: "A work in the catalog." }],
   });
 });
 
+test("repeated section flags select each adapter once in section order", () => {
+  const root = project(ts`
+    let calls = 0;
+    export default {
+      terms: () => [{ name: "Book", definition: "A work." }],
+      capabilities: () => { throw new Error("not selected"); },
+      limits: () => [{ name: "Limit " + ++calls, examples: [] }],
+    };
+  `);
+  const result = spex(root, "-s", "limits", "--section", "terms", "--section", "limits");
+  expect(result.status, result.stderr).toBe(0);
+  const spec = JSON.parse(result.stdout);
+  expect(Object.keys(spec)).toEqual(["terms", "limits"]);
+  expect(spec.limits).toEqual([{ name: "Limit 1", examples: [] }]);
+});
+
 test.each([
   { args: ["--format", "html"], message: "Unknown format" },
-  { args: ["rules"], message: "Unknown section" },
-  { args: ["limits"], message: "no limits adapter" },
+  { args: ["--section", "rules"], message: "Unknown section" },
+  { args: ["-s", "terms,limits"], message: "Unknown section" },
+  { args: ["-s", "limits"], message: "no limits adapter" },
+  { args: ["terms"], message: "--section" },
+  { args: ["check", "terms"], message: "--section" },
+  { args: ["diff", "base.json", "terms"], message: "--section" },
 ])("rejects unsupported or unconfigured requests: $args", ({ args, message }) => {
   const result = spex(project("export default {};"), ...args);
   expect(result.status).toBe(1);
@@ -205,7 +225,11 @@ test("check validates selected sections and scopes duplicates to siblings", () =
       limits: () => [{ name: " ", examples: [{ name: "x" }, { name: "x" }] }],
     };
   `);
-  expect(spex(root, "check", "capabilities")).toMatchObject({ status: 0, stdout: "", stderr: "" });
+  expect(spex(root, "check", "-s", "capabilities")).toMatchObject({
+    status: 0,
+    stdout: "",
+    stderr: "",
+  });
   const result = spex(root, "check");
   expect(result.status).toBe(1);
   expect(result.stderr).toContain("spex/empty-name");
@@ -530,7 +554,7 @@ test("diff ignores order at every level and only compares the requested sections
     path.join(root, "base.json"),
     JSON.stringify({ capabilities, terms: [{ name: "Book", definition: "A work." }] }),
   );
-  const result = spex(root, "diff", "base.json", "capabilities");
+  const result = spex(root, "diff", "base.json", "--section", "capabilities");
   expect(result.status, result.stderr).toBe(0);
   expect(JSON.parse(result.stdout)).toEqual([]);
 });

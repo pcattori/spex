@@ -44,21 +44,23 @@ async function main() {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
     options: {
+      section: { type: "string", short: "s", multiple: true },
       format: { type: "string", default: "json" },
       root: { type: "string", default: "." },
       help: { type: "boolean", short: "h" },
     },
   });
   if (values.help) {
-    console.log(`Usage: spex [section ...] [--format json|md] [--root <dir>]
-       spex check [section ...] [--root <dir>]
-       spex diff <baseline.json> [section ...] [--format json|md] [--root <dir>]
+    console.log(`Usage: spex [options]
+       spex check [options]
+       spex diff <baseline.json> [options]
 
 Print, validate, or compare: ${sections.join(", ")}. Defaults to all configured sections.
 
-  --format json|md  Output JSON (default) or Markdown
-  --root <dir>      Start looking for spex.config.ts here
-  -h, --help        Show this help`);
+  -s, --section <name>  Read one section. Repeat to select more.
+  --format json|md      Output JSON (default) or Markdown
+  --root <dir>          Start looking for spex.config.ts here
+  -h, --help            Show this help`);
     return;
   }
   if (values.format !== "json" && values.format !== "md") {
@@ -67,9 +69,14 @@ Print, validate, or compare: ${sections.join(", ")}. Defaults to all configured 
   const command =
     positionals[0] === "check" || positionals[0] === "diff" ? positionals.shift() : "print";
   const from = command === "diff" ? positionals.shift() : undefined;
-  if (command === "diff" && !from)
-    throw new Error("Usage: spex diff <baseline.json> [section ...]");
-  const unknown = positionals.filter((section) => !Object.hasOwn(Config.fields, section));
+  if (command === "diff" && !from) throw new Error("Usage: spex diff <baseline.json> [options]");
+  if (positionals.length) {
+    throw new Error(
+      `Unexpected argument "${positionals[0]}". Use --section <name> to select a section.`,
+    );
+  }
+  const requested = values.section ?? [];
+  const unknown = requested.filter((section) => !Object.hasOwn(Config.fields, section));
   if (unknown.length > 0) {
     throw new Error(`Unknown section "${unknown.join('", "')}". Use ${sections.join(", ")}.`);
   }
@@ -89,7 +96,7 @@ Print, validate, or compare: ${sections.join(", ")}. Defaults to all configured 
   }
   const config = decoded.success.default;
   const selected = sections.filter((section) =>
-    positionals.length ? positionals.includes(section) : config[section],
+    requested.length ? requested.includes(section) : config[section],
   );
   for (const section of selected) {
     if (!config[section]) throw new Error(`${displayPath(file)} has no ${section} adapter.`);
@@ -99,7 +106,7 @@ Print, validate, or compare: ${sections.join(", ")}. Defaults to all configured 
     const source = path.resolve(cwd, from);
     const result = baseline(source);
     if (Result.isFailure(result)) return report(result.failure, source);
-    previous = positionals.length ? Struct.pick(result.success, selected) : result.success;
+    previous = requested.length ? Struct.pick(result.success, selected) : result.success;
   }
   const current = await collect(Struct.pick(config, selected), root);
   if (Result.isFailure(current)) return report(current.failure, file);
