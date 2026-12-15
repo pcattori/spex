@@ -57,6 +57,58 @@ test("repeated section flags select each adapter once in section order", () => {
   expect(spec.limits).toEqual([{ name: "Limit 1", examples: [] }]);
 });
 
+test.fails("files lists the selected sections' sources once without running adapters", () => {
+  const root = project(ts`
+    import { terms } from "${pathToFileURL(path.resolve("src/typescript.ts")).href}";
+    import * as vitest from "${pathToFileURL(path.resolve("src/vitest.ts")).href}";
+    export default {
+      terms: terms("src/domain.ts"),
+      capabilities: vitest.capabilities("./books.test.ts"),
+      limits: vitest.limits("books.test.ts"),
+    };
+  `);
+  const result = spex(process.cwd(), "files", "--root", root);
+  expect(result.status, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout)).toEqual(["books.test.ts", "src/domain.ts"]);
+  for (const section of ["capabilities", "limits"]) {
+    expect(JSON.parse(spex(root, "files", "-s", section).stdout)).toEqual(["books.test.ts"]);
+  }
+});
+
+test.fails("files combines overlapping declarations and skips adapters without files", () => {
+  const root = project(ts`
+    import path from "node:path";
+    function read() { throw new Error("must not collect"); }
+    export default {
+      terms: Object.assign(() => read(), { files: ["terms.ts", "shared.ts"] }),
+      capabilities: Object.assign(() => read(), {
+        files: [path.join(import.meta.dirname, "shared.ts"), "behavior.ts"],
+      }),
+      limits: read,
+    };
+  `);
+  const nested = path.join(root, "nested");
+  mkdirSync(nested);
+  const result = spex(nested, "files", "-s", "capabilities", "--section", "terms");
+  expect(result.status, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout)).toEqual(["behavior.ts", "shared.ts", "terms.ts"]);
+  expect(JSON.parse(spex(root, "files", "-s", "limits").stdout)).toEqual([]);
+});
+
+test.fails("files lists Markdown sources without reading them", () => {
+  const root = project(ts`
+    import * as md from "${pathToFileURL(path.resolve("src/markdown.ts")).href}";
+    export default {
+      terms: md.terms("glossary.md"),
+      capabilities: md.capabilities("behavior.md"),
+      limits: md.limits("limits.md"),
+    };
+  `);
+  const result = spex(root, "files", "--format", "md");
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout.trimEnd()).toBe("- `behavior.md`\n- `glossary.md`\n- `limits.md`");
+});
+
 test.each([
   { args: ["--format", "html"], message: "Unknown format" },
   { args: ["--section", "rules"], message: "Unknown section" },
