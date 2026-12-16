@@ -7,8 +7,8 @@ import * as Result from "effect/Result";
 import { expect, onTestFinished, test } from "vitest";
 
 import { collect } from "../src/core/check.ts";
-import * as markdown from "../src/markdown.ts";
-import * as typescript from "../src/typescript.ts";
+import markdown, { render } from "../src/markdown.ts";
+import typescript from "../src/typescript.ts";
 
 const ts = dedent;
 const md = dedent;
@@ -16,11 +16,21 @@ const md = dedent;
 test("collection returns only diagnostics when any section fails", async () => {
   const result = await collect(
     {
-      terms: () => [{ name: "Book", definition: "A work." }],
-      capabilities: () => [{ name: "Borrow", rules: [] }],
-      limits: () => {
-        throw new Error("Unavailable");
-      },
+      plugins: [
+        {
+          sections: ["terms", "capabilities"],
+          read: () => ({
+            terms: [{ name: "Book", definition: "A work." }],
+            capabilities: [{ name: "Borrow", rules: [] }],
+          }),
+        },
+        {
+          sections: ["outOfScope"],
+          read: () => {
+            throw new Error("Unavailable");
+          },
+        },
+      ],
     },
     process.cwd(),
   );
@@ -29,7 +39,7 @@ test("collection returns only diagnostics when any section fails", async () => {
   if (Result.isFailure(result)) {
     expect(result.failure.map((issue) => issue.code)).toEqual([
       "spex/empty-capability",
-      "spex/adapter-error",
+      "spex/plugin-error",
     ]);
   }
 });
@@ -46,9 +56,12 @@ test("TypeScript terms use exported names, definitions and naming tags", async (
     "domain.ts",
     ts`
       type Internal = string;
+      export function helper() {}
+      export type InternalBook = string;
       /**
        * A book available
        * to borrow.
+       * @spex term
        * @spexName Library book
        * @spexAvoid Item
        * @spexKey book
@@ -57,6 +70,7 @@ test("TypeScript terms use exported names, definitions and naming tags", async (
       export type Book = typeof Book;
       /**
        * A card.
+       * @spex term
        * @name Unrelated
        * @avoid Ignored
        * @see Library
@@ -65,7 +79,8 @@ test("TypeScript terms use exported names, definitions and naming tags", async (
     `,
   );
 
-  expect(await typescript.terms("domain.ts")(root)).toEqual([
+  const spec = await collect({ plugins: [typescript({ include: ["domain.ts"] })] }, root);
+  expect(Result.getOrThrow(spec).terms).toEqual([
     { name: "Library book", key: "book", definition: "A book available to borrow.", avoid: "Item" },
     { name: "Library Card", definition: "A card." },
   ]);
@@ -81,16 +96,17 @@ test("Markdown reads definitions and competing names", async () => {
       _Avoid_: Item
     `,
   );
-  expect(await markdown.terms("glossary.md")(root)).toEqual([
+  const spec = await collect({ plugins: [markdown("glossary.md", "terms")] }, root);
+  expect(Result.getOrThrow(spec).terms).toEqual([
     { name: "Book", definition: "A work in the catalog.", avoid: "Item" },
   ]);
 });
 
 test("Markdown joins wrapped lines but preserves rule paragraphs", async () => {
   const root = fixture(
-    "behavior.md",
+    "capabilities.md",
     md`
-      # Behavior
+      # Capabilities
 
       ## Borrow a book
 
@@ -102,7 +118,8 @@ test("Markdown joins wrapped lines but preserves rule paragraphs", async () => {
         Renewals are free.
     `,
   );
-  expect(await markdown.capabilities("behavior.md")(root)).toEqual([
+  const spec = await collect({ plugins: [markdown("capabilities.md", "capabilities")] }, root);
+  expect(Result.getOrThrow(spec).capabilities).toEqual([
     {
       name: "Borrow a book",
       rules: [
@@ -117,8 +134,8 @@ test("Markdown joins wrapped lines but preserves rule paragraphs", async () => {
 });
 
 test("Markdown renders example names verbatim as nested bullets", () => {
-  const output = markdown.render({
-    limits: [
+  const output = render({
+    outOfScope: [
       {
         name: "only printed books are available",
         description: "The catalog still lists digital formats.",
@@ -128,7 +145,7 @@ test("Markdown renders example names verbatim as nested bullets", () => {
     ],
   });
   expect(output.trimEnd()).toBe(md`
-    # Limits
+    # Out of scope
 
     - **Only printed books are available.**
 
@@ -142,11 +159,11 @@ test("Markdown renders example names verbatim as nested bullets", () => {
   `);
 });
 
-test("Markdown reads the condition that lifts a limit", async () => {
+test("Markdown reads the condition for reconsidering an exclusion", async () => {
   const root = fixture(
-    "limits.md",
+    "outOfScope.md",
     md`
-      # Limits
+      # Out of scope
 
       - **Only printed books are available.**
 
@@ -154,7 +171,8 @@ test("Markdown reads the condition that lifts a limit", async () => {
     `,
   );
 
-  expect(await markdown.limits("limits.md")(root)).toEqual([
+  const spec = await collect({ plugins: [markdown("outOfScope.md", "outOfScope")] }, root);
+  expect(Result.getOrThrow(spec).outOfScope).toEqual([
     {
       name: "Only printed books are available",
       until: "Digital lending launches.",

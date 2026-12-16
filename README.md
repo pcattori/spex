@@ -2,11 +2,8 @@
 
 Render, check, and compare specs from the code that defines them.
 
-- **Terms** come from TypeScript types and their TSDoc.
-- **Capabilities, rules and limits** come from Vitest suites.
-
-Adapters read each section into one model, which spex prints as JSON or
-Markdown.
+Use `@spex` to include selected TypeScript exports and Vitest tests. Keep
+related tests together, even when they belong to different spec sections.
 
 ## Install
 
@@ -19,134 +16,158 @@ pnpm add -D https://pkg.pr.new/pcattori/spex/@pcattori/spex@main
 ```
 
 Replace `main` with a PR number or a full commit SHA to try a specific
-preview. For capabilities and limits, also install `vitest@^5` in your project.
+preview. To read tests, also install `vitest@^5` in your project.
 
-## Usage
+## Configure plugins
 
-Add a `spex.config.ts` at the root of the package to describe:
+Create `spex.config.ts` in the package root:
 
 ```ts
 import { defineConfig } from "@pcattori/spex";
-import * as typescript from "@pcattori/spex/typescript";
-import * as vitest from "@pcattori/spex/vitest";
+import typescript from "@pcattori/spex/typescript";
+import vitest from "@pcattori/spex/vitest";
 
 export default defineConfig({
-  terms: typescript.terms("src/domain.ts"),
-  capabilities: vitest.capabilities("test/spec/capabilities.test.ts"),
-  limits: vitest.limits("test/spec/limits.test.ts"),
+  plugins: [typescript({ include: ["src/**/*.ts"] }), vitest({ include: ["test/**/*.test.ts"] })],
 });
 ```
 
-Then, from that package or any directory inside it:
+`include` lists paths or globs relative to the config. Each pattern must match
+at least one file. A plugin reads each matching file once, even if patterns
+overlap. Both plugins can read the same test file: TypeScript finds annotated
+exports and Vitest finds annotated suites and tests.
 
-```sh
-pnpm exec spex                                        # every section, as JSON
-pnpm exec spex --section terms                        # only the terms
-pnpm exec spex -s capabilities -s limits --format md   # Markdown
-```
+## Declare the spec
 
-Repeat `--section` (or `-s`) to select multiple sections. Omit the flag to
-select all configured sections. When reading a spec, spex runs only the
-selected adapters, once each, in the usual section order.
-
-`--root <dir>` points spex at another package. It collects test files without
-running them, using the package's own Vitest.
-
-For example, given this export in `src/domain.ts`:
+Put a `/** ... */` comment directly above each declaration. Write prose first,
+then each tag on its own line. For example, in `src/domain.ts`:
 
 ```ts
-/** A work in the catalog. */
+/**
+ * A work in the catalog.
+ * @spex term
+ */
 export type Book = { title: string };
 ```
 
-`pnpm exec spex -s terms --format md` prints:
+In `test/spex.test.ts`, use ordinary Vitest suites and tests:
 
-```md
-# Glossary
+```ts
+import { describe, it } from "vitest";
 
-**Book**: A work in the catalog.
+import { checkDuration, checkPrivacy, rejectDigitalLoan } from "./checks";
+
+/** @spex capability */
+describe("Borrow a book", () => {
+  it("A loan lasts two weeks", checkDuration);
+  it.todo("A loan can be renewed once");
+});
+
+/** @spex policy */
+it("Receipts never show a reader's address", checkPrivacy);
+
+/**
+ * The catalog lists digital books, but readers can't borrow them.
+ * @spex outOfScope
+ * @spexUntil Digital lending launches.
+ */
+it("Digital loans are rejected", rejectDigitalLoan);
 ```
 
-## Find the source files
+| Declaration        | Section        | What to annotate                                                        |
+| ------------------ | -------------- | ----------------------------------------------------------------------- |
+| `@spex term`       | `terms`        | A named exported type, interface or individual `const` schema.          |
+| `@spex policy`     | `policies`     | A test or suite stating a guarantee across capabilities.                |
+| `@spex capability` | `capabilities` | A suite named for a caller's goal. Its children are rules.              |
+| `@spex outOfScope` | `outOfScope`   | A test or suite specifying what happens when something isn't supported. |
+
+**Nesting supplies the rest.** A rule, policy or exclusion can be a single test
+or a suite whose tests are examples. Each `test.each` row is a separate rule
+or example. Don't annotate inferred children with `@spex`. Unrelated tests
+outside annotated suites don't appear in the spec.
+
+Use `.todo` for pending behavior. On an exclusion, `it.todo("Digital loans
+are rejected")` means the rejection isn't built yet, not that digital lending
+is planned. `@spexUntil` is optional.
+
+| Metadata     | Where                                  | Purpose                                    |
+| ------------ | -------------------------------------- | ------------------------------------------ |
+| `@spexName`  | Term                                   | Override the name derived from the export. |
+| `@spexAvoid` | Term                                   | List competing names to avoid.             |
+| `@spexUntil` | Exclusion                              | State when the exclusion can be lifted.    |
+| `@spexKey`   | Any item, including rules and examples | Match the item across renames.             |
+
+## Print and check a spec
+
+Run these from the package or a subdirectory. Use `--root <dir>` to start
+looking for the config elsewhere.
+
+```sh
+pnpm exec spex                                      # JSON
+pnpm exec spex -s policies -s capabilities --format md
+pnpm exec spex check
+pnpm exec spex check --section terms
+```
+
+Repeat `--section` (`-s`) to select sections. Spex runs each relevant plugin
+once. It uses the package's Vitest to collect suites without running test bodies.
+Selecting only `terms` skips the Vitest plugin entirely.
+
+Every command validates the selected sections. Names and matching keys must be
+nonblank and unique among siblings, even across files. Terms need definitions
+and capabilities need rules. Annotate just one of a schema and its same-named
+type. Use `.todo` instead of skipping spec tests. Unknown or misplaced spex
+tags fail validation. `check` is silent on success. Errors go to stderr with a
+diagnostic code and a source location when available. Invalid specs exit with 1.
+
+## Find declarations and review source changes
 
 ```sh
 pnpm exec spex files
-pnpm exec spex files -s capabilities -s limits
+pnpm exec spex files -s terms
+pnpm exec spex files -s capabilities -s outOfScope --format md
 ```
 
-`spex files` lists the sources declared by the selected adapters. It loads
-`spex.config.ts` without running the adapters, so it doesn't need to read the
-source files or start Vitest. Paths are relative to the directory containing
-the config, even when you run spex from a subdirectory or use `--root`.
-
-For the config above, the second command prints:
+`files` runs the selected plugins and groups annotated declarations by
+package-relative path, then line number. The second command prints:
 
 ```json
-["test/spec/capabilities.test.ts", "test/spec/limits.test.ts"]
+{
+  "src/domain.ts": [
+    {
+      "type": "term",
+      "name": "Book",
+      "line": 5,
+      "hash": "fb62be7fe3994ce2c849fa94a35f19728b98ddeb338859a4db3e2015e53ab10f"
+    }
+  ]
+}
 ```
 
-The list is sorted. A file shared by several sections appears only once.
-Use `--format md` for a Markdown list.
+**Compare hashes, not line numbers.** In CI, save `spex files` on both
+revisions. Match entries by `type` and `name` to spot edits even when a
+declaration moves. Use `--format md` for a navigation list without hashes.
 
-**Custom adapters** can declare a `files` array on the adapter function:
+The SHA-256 hash covers the exact source of the annotated statement, including
+inline assertions, nested tests, comments and formatting inside it. It excludes
+the leading TSDoc, surrounding code, imports and helper definitions outside
+the statement. For a schema with an inferred type, annotate the schema to
+track changes to its fields. A changed hash flags source edits for review;
+it doesn't tell you whether behavior changed or tests passed.
 
-```ts
-export default defineConfig({
-  terms: Object.assign(readTerms, { files: ["books.ts", "loans.ts"] }),
-});
-```
+## Other plugins
 
-Adapters without a `files` declaration contribute no paths. Spex doesn't
-follow imports or include test helpers unless an adapter lists them.
+For hand-written specs, import `markdown` as the default export from
+`@pcattori/spex/markdown`. Add `markdown("spec/glossary.md", "terms")` to
+`plugins` to read a glossary. Each call reads one section. Use bold term names for
+the glossary, `##` headings for capabilities and bold bullets for rules,
+policies and exclusions. Indented prose becomes the rule description.
 
-## TSDoc tags
-
-Write a `/** ... */` comment directly above the export, suite, or test.
-Put prose first, then each tag on its own line. The prose defines a term or
-describes a capability, rule, or limit.
-
-| Tag          | Where                                     | Purpose                                    |
-| ------------ | ----------------------------------------- | ------------------------------------------ |
-| `@spexName`  | Term                                      | Override the name derived from the export. |
-| `@spexAvoid` | Term                                      | List competing names to avoid.             |
-| `@spexUntil` | Limit                                     | State when the limit can be lifted.        |
-| `@spexKey`   | Term, capability, rule, example, or limit | Match the item across renames.             |
-
-Unknown or misplaced `@spex` tags fail validation. Spex ignores other tags.
-
-## Check a spec
-
-```sh
-pnpm exec spex check
-pnpm exec spex check -s terms
-```
-
-`check` is silent on success. Printing, checking, and comparing a spec all
-validate the selected sections first. Errors go to stderr with a diagnostic
-code and a source location when available. An invalid spec exits with status 1.
-
-- **Core checks** apply to every adapter and to saved JSON. Names and matching
-  keys must each be nonblank and unique among siblings. Terms need definitions,
-  capabilities need rules, and only limits can have an `until` condition.
-- **TypeScript** expects named types, interfaces, or individual `const` exports.
-  Document a schema and its same-named type once, on either declaration.
-- **Vitest** reports tests outside a capability, suites where examples belong,
-  and skipped tasks. Use `todo` for pending behavior. A rule can be a single
-  test or a suite of examples. Each `test.each` row is a separate rule directly
-  under a capability, or an example inside a rule suite.
-
-Custom adapters can use the optional second argument to `report` a diagnostic
-or `locate` a returned item. Locations stay out of the JSON:
-
-```ts
-export default defineConfig({
-  terms(root, context) {
-    const term = { name: "Book", definition: "A work in the catalog." };
-    context?.locate(term, { file: `${root}/catalog.txt`, line: 1, column: 1 });
-    return [term];
-  },
-});
-```
+A custom `Plugin` provides `sections` and `read(root, context, selected)`.
+Return a spec containing the selected sections. Use `context.report` for
+diagnostics and `context.locate` for source locations. Only plugins that call
+`context.declare?.(file, declaration)` contribute entries to `spex files`.
+Markdown has no annotated declarations.
 
 ## Compare specs
 

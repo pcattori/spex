@@ -1,32 +1,40 @@
-import path from "node:path";
+import type { PluginContext, Plugin, Term } from "./core/model.ts";
+import { declarationType, matches, parse, spexTags, type FileOptions } from "./core/source.ts";
 
-import type { Adapter, AdapterContext, Term } from "./core/model.ts";
-import { fileAdapter, parse, spexTags } from "./core/source.ts";
-
-/**
- * Reads every export of a domain module as a term. The name comes from the
- * identifier (`KeyAlgorithmSlot` is "Key Algorithm Slot") unless `@spexName` gives
- * one, the definition from its TSDoc, and `@spexAvoid` lists competing names. A
- * schema and its inferred type share a name, so they're one term.
- */
-export function terms(file: string): Adapter<Term[]> {
-  return fileAdapter(file, (root, context) => readTerms(path.resolve(root, file), context));
+export default function typescript(options: FileOptions): Plugin {
+  return {
+    sections: ["terms"],
+    read(root, context) {
+      return { terms: matches(root, options).flatMap((file) => readTerms(file, context)) };
+    },
+  };
 }
 
-function readTerms(file: string, context?: AdapterContext): Term[] {
+function readTerms(file: string, context: PluginContext): Term[] {
   const source = parse(file);
   const byIdentifier = new Map<string, Term>();
-  const documented = new Set<string>();
   for (const node of source.program.body) {
-    if (!node.type.startsWith("Export")) continue;
+    if (node.type === "ExpressionStatement") continue;
+    const doc = source.docAt(node);
+    if (!doc) continue;
     const location = source.locationAt(node.start);
+    const type = declarationType(doc, context, location);
+    if (!type) continue;
+    if (type !== "term") {
+      context.report({
+        code: "spex/unexpected-tag",
+        message: `Expected @spex term, got @spex ${type}.`,
+        location,
+      });
+      continue;
+    }
     const declaration = node.type === "ExportNamedDeclaration" && node.declaration;
     if (
       declaration &&
       declaration.type === "VariableDeclaration" &&
       declaration.declarations.length > 1
     ) {
-      context?.report({
+      context.report({
         code: "typescript/multiple-declarations",
         message: "Export each term separately so its documentation is unambiguous.",
         location,
@@ -42,29 +50,27 @@ function readTerms(file: string, context?: AdapterContext): Term[] {
           ? declaration.id
           : undefined;
     if (identifier?.type !== "Identifier") {
-      context?.report({
+      context.report({
         code: "typescript/unsupported-export",
         message: "Expected a named type, interface, or const schema export.",
         location,
       });
       continue;
     }
-    const doc = source.docAt(node.start);
-    if (doc && documented.has(identifier.name)) {
-      context?.report({
+    if (byIdentifier.has(identifier.name)) {
+      context.report({
         code: "typescript/ambiguous-documentation",
         message: `Document only one declaration of "${identifier.name}".`,
         location,
       });
     }
-    if (doc) documented.add(identifier.name);
-    if (byIdentifier.has(identifier.name) && !doc) continue;
     const term = {
       name: words(identifier.name),
-      definition: doc?.description ?? "",
+      definition: doc.description ?? "",
       ...spexTags(doc, context, location, "term"),
     };
-    context?.locate(term, location);
+    context.locate(term, location);
+    context.declare?.(file, { type, name: term.name, line: location.line, hash: doc.hash() });
     byIdentifier.set(identifier.name, term);
   }
   return [...byIdentifier.values()];

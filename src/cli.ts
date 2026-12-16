@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -10,13 +10,12 @@ import * as Struct from "effect/Struct";
 
 import { collect, validate, type CheckedSpec } from "./core/check.ts";
 import { diff } from "./core/diff.ts";
-import { Config, type Diagnostic, type Spec } from "./core/model.ts";
+import { Config, Spec, type Declaration, type Diagnostic, type Files } from "./core/model.ts";
 import { formatDiagnostics, formatError } from "./diagnostics.ts";
 import { render, renderDiff } from "./markdown.ts";
 
-const sections = Struct.keys(Config.fields);
-const decodeConfig = Schema.decodeUnknownResult(Schema.Struct({ default: Config }));
-const isFileList = Schema.is(Schema.Array(Schema.NonEmptyString));
+const sections = Struct.keys(Spec.fields);
+const decodeConfig = Schema.decodeUnknownResult(Config, { onExcessProperty: "error" });
 const cwd = process.env["INIT_CWD"] ?? process.cwd();
 
 function displayPath(file: string) {
@@ -28,17 +27,13 @@ function report(diagnostics: Diagnostic[], file: string) {
   process.exitCode = 1;
 }
 
-function sourceFiles(config: Config, root: string): string[] {
-  const paths = new Set<string>();
-  for (const section of Struct.keys(config)) {
-    const files = config[section]?.files;
-    if (files === undefined) continue;
-    if (!isFileList(files)) throw new Error(`${section}.files must be an array of nonempty paths.`);
-    for (const file of files) {
-      paths.add(path.relative(root, path.resolve(root, file)).replaceAll(path.sep, "/"));
-    }
-  }
-  return [...paths].sort();
+function renderFiles(files: Files) {
+  return Object.entries(files)
+    .flatMap(([file, entries]) => [
+      `- \`${file}\``,
+      ...entries.map(({ type, name, line }) => `  - ${line}: ${type} — ${name}`),
+    ])
+    .join("\n");
 }
 
 function baseline(file: string): CheckedSpec {
@@ -66,7 +61,7 @@ async function main() {
   });
   if (values.help) {
     console.log(`Usage: spex [options]                       Print the spec
-       spex files [options]                 List sources without reading them
+       spex files [options]                 Index annotated declarations by file
        spex check [options]                 Validate the spec
        spex diff <baseline.json> [options]  Compare with a saved spec
 
@@ -93,7 +88,7 @@ Sections: ${sections.join(", ")}. Defaults to all configured sections.
     );
   }
   const requested = values.section ?? [];
-  const unknown = requested.filter((section) => !Object.hasOwn(Config.fields, section));
+  const unknown = requested.filter((section) => !Object.hasOwn(Spec.fields, section));
   if (unknown.length > 0) {
     throw new Error(`Unknown section "${unknown.join('", "')}". Use ${sections.join(", ")}.`);
   }
@@ -107,26 +102,19 @@ Sections: ${sections.join(", ")}. Defaults to all configured sections.
     root = path.dirname(root);
   }
   const file = path.join(root, "spex.config.ts");
-  const decoded = decodeConfig(await import(pathToFileURL(file).href));
+  const decoded = decodeConfig((await import(pathToFileURL(file).href)).default);
   if (Result.isFailure(decoded)) {
     throw new Error(`${displayPath(file)}: ${decoded.failure.message}`);
   }
-  const config = decoded.success.default;
+  const config = decoded.success;
+  root = realpathSync(root);
+  const available = config.plugins.flatMap((plugin) => plugin.sections);
   const selected = sections.filter((section) =>
-    requested.length ? requested.includes(section) : config[section],
+    requested.length ? requested.includes(section) : available.includes(section),
   );
   for (const section of selected) {
-    if (!config[section]) throw new Error(`${displayPath(file)} has no ${section} adapter.`);
-  }
-  const adapters = Struct.pick(config, selected);
-  if (command === "files") {
-    const files = sourceFiles(adapters, root);
-    console.log(
-      values.format === "md"
-        ? files.map((file) => `- \`${file}\``).join("\n")
-        : JSON.stringify(files, null, 2),
-    );
-    return;
+    if (!available.includes(section))
+      throw new Error(`${displayPath(file)} has no plugin for ${section}.`);
   }
   let previous: Spec | undefined;
   if (from) {
@@ -135,9 +123,24 @@ Sections: ${sections.join(", ")}. Defaults to all configured sections.
     if (Result.isFailure(result)) return report(result.failure, source);
     previous = requested.length ? Struct.pick(result.success, selected) : result.success;
   }
-  const current = await collect(adapters, root);
+  const index = new Map<string, Declaration[]>();
+  function declare(file: string, declaration: Declaration) {
+    const key = path.relative(root, path.resolve(root, file)).replaceAll(path.sep, "/");
+    const entries = index.get(key) ?? [];
+    entries.push(declaration);
+    index.set(key, entries);
+  }
+  const current = await collect(config, root, selected, command === "files" ? declare : undefined);
   if (Result.isFailure(current)) return report(current.failure, file);
   if (command === "check") return;
+  if (command === "files") {
+    for (const entries of index.values()) entries.sort((left, right) => left.line - right.line);
+    const files = Object.fromEntries(
+      [...index].sort(([left], [right]) => left.localeCompare(right)),
+    );
+    console.log(values.format === "md" ? renderFiles(files) : JSON.stringify(files, null, 2));
+    return;
+  }
   const spec = current.success;
   if (previous) {
     const changes = diff(previous, spec);
