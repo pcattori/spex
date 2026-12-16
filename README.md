@@ -50,28 +50,30 @@ then each tag on its own line. For example, in `src/domain.ts`:
 export type Book = { title: string };
 ```
 
-In `test/spex.test.ts`, use ordinary Vitest suites and tests:
+In `test/spex.test.ts`, use ordinary Vitest suites and tests. Vitest's `it`
+works too, but prefer `test`: `it` invites names that continue “it …”, while
+spec names should read on their own.
 
 ```ts
-import { describe, it } from "vitest";
+import { describe, test } from "vitest";
 
 import { checkDuration, checkPrivacy, rejectDigitalLoan } from "./checks";
 
 /** @spex capability */
 describe("Borrow a book", () => {
-  it("A loan lasts two weeks", checkDuration);
-  it.todo("A loan can be renewed once");
+  test("A loan lasts two weeks", checkDuration);
+  test.todo("A loan can be renewed once");
 });
 
 /** @spex rule */
-it("Receipts never show a reader's address", checkPrivacy);
+test("Receipts never show a reader's address", checkPrivacy);
 
 /**
  * The catalog lists digital books, but readers can't borrow them.
  * @spex outOfScope
  * @spexUntil Digital lending launches.
  */
-it("Digital loans are rejected", rejectDigitalLoan);
+test("Digital loans are rejected", rejectDigitalLoan);
 ```
 
 | Declaration        | Section        | What to annotate                                                        |
@@ -87,7 +89,7 @@ only top-level rules with `@spex rule`. Each `test.each` row is a separate rule
 or example. Don't annotate inferred children with `@spex`. Unrelated tests
 outside annotated suites don't appear in the spec.
 
-Use `.todo` for pending behavior. On an exclusion, `it.todo("Digital loans
+Use `.todo` for pending behavior. On an exclusion, `test.todo("Digital loans
 are rejected")` means the rejection isn't built yet, not that digital lending
 is planned. `@spexUntil` is optional.
 
@@ -195,7 +197,7 @@ the same `@spexKey` in both revisions:
 
 ```ts
 /** @spexKey loan-duration */
-it("A loan lasts three weeks", checkLoanDuration);
+test("A loan lasts three weeks", checkLoanDuration);
 ```
 
 If the baseline said “A loan lasts two weeks”, `--format md` shows:

@@ -548,6 +548,45 @@ test("Vitest nesting determines rules and examples, not their titles", () => {
   ]);
 });
 
+test("Vitest's it alias declares the same items as test", () => {
+  const root = project(ts`
+    import vitest from "${pathToFileURL(path.resolve("src/vitest.ts")).href}";
+    export default { plugins: [vitest({ include: ["books.test.ts"] })] };
+  `);
+  symlinkSync(path.resolve("node_modules"), path.join(root, "node_modules"), "junction");
+  writeFileSync(
+    path.join(root, "books.test.ts"),
+    ts`
+      import { describe, it, test } from "vitest";
+      /** @spex rule */
+      it("Receipts never show an address", () => {});
+      /** @spex capability */
+      describe("Borrow", () => {
+        it("Two books per person", () => {});
+        it.todo("A loan can be renewed");
+        it.each(["print"])("A card is required (%s)", () => {});
+        test("A loan lasts two weeks", () => {});
+      });
+    `,
+  );
+  const result = spex(root);
+  expect(result.status, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout)).toEqual({
+    rules: [{ name: "Receipts never show an address", examples: [] }],
+    capabilities: [
+      {
+        name: "Borrow",
+        rules: [
+          { name: "Two books per person", examples: [] },
+          { name: "A loan can be renewed", examples: [], todo: true },
+          { name: "A card is required (print)", examples: [] },
+          { name: "A loan lasts two weeks", examples: [] },
+        ],
+      },
+    ],
+  });
+});
+
 test("diff matches keyed Vitest items without repeating unchanged examples", () => {
   const root = project(ts`
     import vitest from "${pathToFileURL(path.resolve("src/vitest.ts")).href}";
