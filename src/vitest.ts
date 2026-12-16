@@ -150,8 +150,8 @@ function nodes(module: TestModule): Node[] {
         task.location && source.statementAt(task.location.line, task.location.column);
       const item = node(task, statement);
       const group = nodes.at(-1);
-      if (task.type === "test" && task.options.each && statement) {
-        if (group?.each && call === statement) group.children?.push(item);
+      if (task.type === "test" && task.options.each) {
+        if (group?.each && statement && call === statement) group.children?.push(item);
         else nodes.push({ ...item, todo: false, skipped: false, children: [item], each: true });
         call = statement;
       } else {
