@@ -587,6 +587,131 @@ test("Vitest's it alias declares the same items as test", () => {
   });
 });
 
+function vitestProject(source: string) {
+  const root = project(ts`
+    import vitest from "${pathToFileURL(path.resolve("src/vitest.ts")).href}";
+    export default { plugins: [vitest({ include: ["books.test.ts"] })] };
+  `);
+  symlinkSync(path.resolve("node_modules"), path.join(root, "node_modules"), "junction");
+  writeFileSync(path.join(root, "books.test.ts"), source);
+  return root;
+}
+
+test.fails("an .each call declares one rule named by @spexName, with its rows as examples", () => {
+  const root = vitestProject(ts`
+    import { describe, test } from "vitest";
+    /** @spex capability */
+    describe("Borrow", () => {
+      /**
+       * Counted per card.
+       * @spexName A reader borrows at most
+       *   two books
+       * @spexKey limit
+       */
+      test.each(["print", "audio"])("reject a third %s book", () => {});
+      /** @spexName A card is required */
+      test.each(["print"])("reject a reader without a card", () => {});
+      /** @spexName A loan can be renewed */
+      test.todo.each(["digital"])("renew a %s book", () => {});
+    });
+    /**
+     * Applies everywhere.
+     * @spex rule
+     * @spexName Receipts never show personal data
+     */
+    test.each(["address", "phone"])("omit the reader's %s", () => {});
+    /**
+     * @spex outOfScope
+     * @spexName Digital loans are rejected
+     * @spexUntil Digital lending launches.
+     */
+    test.each(["ebook"])("reject an %s", () => {});
+  `);
+  const result = spex(root);
+  expect(result.status, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout)).toEqual({
+    rules: [
+      {
+        name: "Receipts never show personal data",
+        description: "Applies everywhere.",
+        examples: [{ name: "omit the reader's address" }, { name: "omit the reader's phone" }],
+      },
+    ],
+    capabilities: [
+      {
+        name: "Borrow",
+        rules: [
+          {
+            name: "A reader borrows at most two books",
+            key: "limit",
+            description: "Counted per card.",
+            examples: [
+              { name: "reject a third print book" },
+              { name: "reject a third audio book" },
+            ],
+          },
+          { name: "A card is required", examples: [{ name: "reject a reader without a card" }] },
+          {
+            name: "A loan can be renewed",
+            examples: [{ name: "renew a digital book", todo: true }],
+          },
+        ],
+      },
+    ],
+    outOfScope: [
+      {
+        name: "Digital loans are rejected",
+        until: "Digital lending launches.",
+        examples: [{ name: "reject an ebook" }],
+      },
+    ],
+  });
+});
+
+test.fails("files lists an .each rule once, by its @spexName", () => {
+  const root = vitestProject(ts`
+    import { test } from "vitest";
+    /**
+     * @spex rule
+     * @spexName Receipts never show personal data
+     */
+    test.each(["address", "phone"])("omit the reader's %s", () => {});
+  `);
+  expect(files(root)).toMatchObject({
+    "books.test.ts": [{ type: "rule", name: "Receipts never show personal data", line: 6 }],
+  });
+});
+
+test.fails("diff sees no change when a rule suite of one .each flattens into the call", () => {
+  const before = vitestProject(ts`
+    import { describe, test } from "vitest";
+    /** @spex capability */
+    describe("Borrow", () => {
+      /** Counted per card. */
+      describe("A reader borrows at most two books", () => {
+        test.each(["print", "audio"])("reject a third %s book", () => {});
+      });
+    });
+  `);
+  const baseline = spex(before);
+  expect(baseline.status, baseline.stderr).toBe(0);
+  const after = vitestProject(ts`
+    import { describe, test } from "vitest";
+    /** @spex capability */
+    describe("Borrow", () => {
+      /**
+       * Counted per card.
+       * @spexName A reader borrows at most two books
+       */
+      test.each(["print", "audio"])("reject a third %s book", () => {});
+    });
+  `);
+  writeFileSync(path.join(after, "base.json"), baseline.stdout);
+  const result = spex(after, "diff", "base.json");
+  expect(result.status, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout)).toEqual([]);
+});
+
 test("diff matches keyed Vitest items without repeating unchanged examples", () => {
   const root = project(ts`
     import vitest from "${pathToFileURL(path.resolve("src/vitest.ts")).href}";
