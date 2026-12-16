@@ -157,7 +157,7 @@ function parseDoc(comment: Comment): Omit<Doc, "hash"> {
     } else if (tag === undefined) {
       prose.push(line);
     } else if (line !== "") {
-      tags.set(tag, `${tags.get(tag)} ${line}`.trim());
+      tags.set(tag, `${tags.get(tag)} ${line.trim()}`.trim());
     }
   }
   const description = paragraphs(prose);

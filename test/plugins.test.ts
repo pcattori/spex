@@ -86,7 +86,7 @@ test("TypeScript terms use exported names, definitions and naming tags", async (
   ]);
 });
 
-test.fails("a tag's wrapped lines join with single spaces", async () => {
+test("a tag's wrapped lines join with single spaces", async () => {
   const root = fixture(
     "domain.ts",
     ts`
