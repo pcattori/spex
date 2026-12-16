@@ -164,7 +164,7 @@ function locate(context: PluginContext, node: Node, item: object) {
 function rule(
   node: Node,
   context: PluginContext,
-  kind: "rule" | "policy" | "outOfScope" = "rule",
+  kind: "capability rule" | "policy" | "outOfScope" = "capability rule",
 ): Rule {
   const rule: Rule = {
     name: node.name,

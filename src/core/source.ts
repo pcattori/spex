@@ -59,14 +59,14 @@ export function spexTags(
   doc: Doc | undefined,
   context: PluginContext,
   location: Location,
-  kind: Declaration["type"] | "rule" | "example",
+  kind: Declaration["type"] | "capability rule" | "example",
 ) {
   const fields: Partial<Record<(typeof tags)[keyof typeof tags], string>> = {};
   if (!doc) return fields;
   for (const [tag, value] of doc.tags) {
     if (!tag.startsWith("spex")) continue;
     if (tag === "spex") {
-      if (kind === "rule" || kind === "example")
+      if (kind === "capability rule" || kind === "example")
         context.report({
           code: "spex/unexpected-tag",
           message: `Unexpected @spex on ${kind}.`,

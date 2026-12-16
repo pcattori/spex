@@ -233,7 +233,9 @@ test("check rejects unknown, conflicting and nested declaration types", () => {
   expect(result.status).toBe(1);
   expect(result.stderr).toMatch(/books.test.ts:3:.*polcy/);
   expect(result.stderr).toMatch(/books.test.ts:6:.*policy.*outOfScope/);
-  expect(result.stderr).toMatch(/books.test.ts:10:.*spex\/unexpected-tag/);
+  expect(result.stderr).toMatch(
+    /books.test.ts:10:.*@spex on capability rule.*spex\/unexpected-tag/,
+  );
 });
 
 test.each([
