@@ -694,7 +694,7 @@ test("files lists an .each rule once, by its @spexName", () => {
   });
 });
 
-test.fails("check rejects unnamed and misplaced .each declarations", () => {
+test("check rejects unnamed and misplaced .each declarations", () => {
   const root = vitestProject(ts`
     import { describe, test } from "vitest";
     /** @spex capability */

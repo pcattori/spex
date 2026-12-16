@@ -61,6 +61,8 @@ function readDeclaration(
 ) {
   const type = declarationType(node.doc, context, node.location);
   if (!type || !node.doc) {
+    // Rows share their call's TSDoc, already read above.
+    if (node.each) return;
     for (const child of node.children ?? []) readDeclaration(child, spec, context, selected);
     return;
   }
@@ -75,7 +77,7 @@ function readDeclaration(
   let name = node.name;
   if (type === "capability") {
     if (!selected.includes("capabilities")) return;
-    if (!node.children) {
+    if (!node.children || node.each) {
       context.report({
         code: "vitest/unexpected-test",
         message: "A capability must be a suite.",
@@ -87,7 +89,7 @@ function readDeclaration(
       name: node.name,
       ...spexTags(node.doc, context, node.location, type),
       ...description(node.doc),
-      rules: node.children.map((child) => rule(child, context)),
+      rules: node.children.flatMap((child) => rule(child, context) ?? []),
     };
     locate(context, node, capability);
     (spec.capabilities ??= []).push(capability);
@@ -95,6 +97,7 @@ function readDeclaration(
     const section = type === "rule" ? "rules" : "outOfScope";
     if (!selected.includes(section)) return;
     const item = rule(node, context, type);
+    if (!item) return;
     (spec[section] ??= []).push(item);
     name = item.name;
   }
@@ -190,8 +193,16 @@ function rule(
   node: Node,
   context: PluginContext,
   kind: "capability rule" | "rule" | "outOfScope" = "capability rule",
-): Rule {
+): Rule | undefined {
   const tags = spexTags(node.doc, context, node.location, kind, node.each);
+  if (node.each && !tags.name) {
+    context.report({
+      code: "vitest/unnamed-each",
+      message: "Name this .each rule with @spexName.",
+      location: node.location,
+    });
+    return undefined;
+  }
   const rule: Rule = {
     name: node.name,
     ...tags,
