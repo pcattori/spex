@@ -529,8 +529,10 @@ test("Vitest nesting determines rules and examples, not their titles", () => {
       describe("Borrow", () => {
         describe("Limits", () => {
           test("Two books per person", () => {});
+          test.each(["print", "digital"])("No more than two %s books", () => {});
         });
-        test.each(["print", "digital"])("A card is required (%s)", () => {});
+        /** @spexName A card is required */
+        test.each(["print", "digital"])("borrow a %s book", () => {});
       });
     `,
   );
@@ -540,9 +542,18 @@ test("Vitest nesting determines rules and examples, not their titles", () => {
     {
       name: "Borrow",
       rules: [
-        { name: "Limits", examples: [{ name: "Two books per person" }] },
-        { name: "A card is required (print)", examples: [] },
-        { name: "A card is required (digital)", examples: [] },
+        {
+          name: "Limits",
+          examples: [
+            { name: "Two books per person" },
+            { name: "No more than two print books" },
+            { name: "No more than two digital books" },
+          ],
+        },
+        {
+          name: "A card is required",
+          examples: [{ name: "borrow a print book" }, { name: "borrow a digital book" }],
+        },
       ],
     },
   ]);
@@ -564,7 +575,8 @@ test("Vitest's it alias declares the same items as test", () => {
       describe("Borrow", () => {
         it("Two books per person", () => {});
         it.todo("A loan can be renewed");
-        it.each(["print"])("A card is required (%s)", () => {});
+        /** @spexName A card is required */
+        it.each(["print"])("borrow a %s book", () => {});
         test("A loan lasts two weeks", () => {});
       });
     `,
@@ -579,7 +591,7 @@ test("Vitest's it alias declares the same items as test", () => {
         rules: [
           { name: "Two books per person", examples: [] },
           { name: "A loan can be renewed", examples: [], todo: true },
-          { name: "A card is required (print)", examples: [] },
+          { name: "A card is required", examples: [{ name: "borrow a print book" }] },
           { name: "A loan lasts two weeks", examples: [] },
         ],
       },
@@ -597,7 +609,7 @@ function vitestProject(source: string) {
   return root;
 }
 
-test.fails("an .each call declares one rule named by @spexName, with its rows as examples", () => {
+test("an .each call declares one rule named by @spexName, with its rows as examples", () => {
   const root = vitestProject(ts`
     import { describe, test } from "vitest";
     /** @spex capability */
@@ -668,7 +680,7 @@ test.fails("an .each call declares one rule named by @spexName, with its rows as
   });
 });
 
-test.fails("files lists an .each rule once, by its @spexName", () => {
+test("files lists an .each rule once, by its @spexName", () => {
   const root = vitestProject(ts`
     import { test } from "vitest";
     /**
@@ -682,7 +694,7 @@ test.fails("files lists an .each rule once, by its @spexName", () => {
   });
 });
 
-test.fails("diff sees no change when a rule suite of one .each flattens into the call", () => {
+test("diff sees no change when a rule suite of one .each flattens into the call", () => {
   const before = vitestProject(ts`
     import { describe, test } from "vitest";
     /** @spex capability */
