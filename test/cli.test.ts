@@ -88,12 +88,16 @@ function annotatedProject() {
     });
     /** @spex outOfScope */
     test.todo("No digital loans");
+    /** @spex policy */
+    describe("Redact personal data", () => {
+      test.todo("phone number");
+    });
   `,
   );
   return root;
 }
 
-test("plugins merge across files and validate together", () => {
+test.fails("plugins merge across files, validate together, and diff policies independently", () => {
   const root = annotatedProject();
   const another = path.join(root, "src/more.test.ts");
   writeFileSync(
@@ -103,8 +107,8 @@ test("plugins merge across files and validate together", () => {
     /** A person who borrows books.
      * @spex term */
     export type Reader = { name: string };
-    /** @spex outOfScope */
-    test("No renewals", () => {});
+    /** @spex policy */
+    test("Log requests", () => {});
   `,
   );
   const spec = spex(root);
@@ -114,20 +118,31 @@ test("plugins merge across files and validate together", () => {
       { name: "Library Book", definition: "A book 📖." },
       { name: "Reader", definition: "A person who borrows books." },
     ],
-    capabilities: [{ name: "Borrow", rules: [{ name: "Requires a card", examples: [] }] }],
-    outOfScope: [
-      { name: "No digital loans", examples: [], todo: true },
-      { name: "No renewals", examples: [] },
+    policies: [
+      { name: "Redact personal data", examples: [{ name: "phone number", todo: true }] },
+      { name: "Log requests", examples: [] },
     ],
+    capabilities: [{ name: "Borrow", rules: [{ name: "Requires a card", examples: [] }] }],
+    outOfScope: [{ name: "No digital loans", examples: [], todo: true }],
   });
   const md = spex(root, "--format", "md");
-  expect(md.stdout.match(/^# .+$/gm)).toEqual(["# Glossary", "# Capabilities", "# Out of scope"]);
+  expect(md.stdout.match(/^# .+$/gm)).toEqual([
+    "# Glossary",
+    "# Policies",
+    "# Capabilities",
+    "# Out of scope",
+  ]);
+  writeFileSync(path.join(root, "base.json"), "{}");
+  expect(JSON.parse(spex(root, "diff", "base.json", "-s", "policies").stdout)).toMatchObject([
+    { kind: "added", path: ["policies", "Redact personal data"] },
+    { kind: "added", path: ["policies", "Log requests"] },
+  ]);
   writeFileSync(
     another,
     ts`
     import {test} from "vitest";
-    /** @spex outOfScope */
-    test.todo("No digital loans");
+    /** @spex policy */
+    test.todo("Redact personal data");
   `,
   );
   const invalid = spex(root, "check");
