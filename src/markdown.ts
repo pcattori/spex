@@ -124,6 +124,7 @@ export function render(spec: Spec): string {
       out.push("");
     }
   }
+  if (spec.policies) out.push("# Policies", "", ...spec.policies.flatMap(renderRule));
   if (spec.capabilities) {
     out.push("# Capabilities", "");
     for (const capability of spec.capabilities) {

@@ -97,7 +97,7 @@ function annotatedProject() {
   return root;
 }
 
-test.fails("plugins merge across files, validate together, and diff policies independently", () => {
+test("plugins merge across files, validate together, and diff policies independently", () => {
   const root = annotatedProject();
   const another = path.join(root, "src/more.test.ts");
   writeFileSync(
@@ -159,12 +159,12 @@ test("check rejects unknown, conflicting and nested declaration types", () => {
     import { describe, test } from "vitest";
     /** @spex polcy */
     test.todo("Typo");
-    /** @spex capability
+    /** @spex policy
      * @spex outOfScope */
     test.todo("Ambiguous");
     /** @spex capability */
     describe("Borrow", () => {
-      /** @spex outOfScope */
+      /** @spex policy */
       test.todo("Nested");
     });
   `,
@@ -172,7 +172,7 @@ test("check rejects unknown, conflicting and nested declaration types", () => {
   const result = spex(root, "check");
   expect(result.status).toBe(1);
   expect(result.stderr).toMatch(/books.test.ts:3:.*polcy/);
-  expect(result.stderr).toMatch(/books.test.ts:6:.*capability.*outOfScope/);
+  expect(result.stderr).toMatch(/books.test.ts:6:.*policy.*outOfScope/);
   expect(result.stderr).toMatch(/books.test.ts:10:.*spex\/unexpected-tag/);
 });
 

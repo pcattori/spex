@@ -34,7 +34,7 @@ interface Node {
 
 export default function vitest(options: FileOptions): Plugin {
   return {
-    sections: ["capabilities", "outOfScope"],
+    sections: ["policies", "capabilities", "outOfScope"],
     async read(root, context, selected) {
       const files = matches(root, options);
       const modules = await collect(root, files);
@@ -88,8 +88,9 @@ function readDeclaration(
     locate(context, node, capability);
     (spec.capabilities ??= []).push(capability);
   } else {
-    if (!selected.includes("outOfScope")) return;
-    (spec.outOfScope ??= []).push(rule(node, context, type));
+    const section = type === "policy" ? "policies" : "outOfScope";
+    if (!selected.includes(section)) return;
+    (spec[section] ??= []).push(rule(node, context, type));
   }
 }
 
@@ -154,7 +155,11 @@ function locate(context: PluginContext, node: Node, item: object) {
   }
 }
 
-function rule(node: Node, context: PluginContext, kind: "rule" | "outOfScope" = "rule"): Rule {
+function rule(
+  node: Node,
+  context: PluginContext,
+  kind: "rule" | "policy" | "outOfScope" = "rule",
+): Rule {
   const rule: Rule = {
     name: node.name,
     ...spexTags(node.doc, context, node.location, kind),

@@ -77,10 +77,10 @@ function checkItems(spec: Spec, locations?: Locations): Diagnostic[] {
       keys.add(key);
     }
   }
-  function rules(items: Rule[], parent = "") {
-    names(items, parent ? "rule" : "exclusion", parent);
+  function rules(items: Rule[], kind: string, parent = "") {
+    names(items, kind, parent);
     for (const rule of items) {
-      if (parent && rule.until !== undefined) {
+      if (kind !== "exclusion" && rule.until !== undefined) {
         report(
           rule,
           "spex/unexpected-until",
@@ -96,14 +96,15 @@ function checkItems(spec: Spec, locations?: Locations): Diagnostic[] {
       report(term, "spex/missing-definition", `Missing definition for term "${term.name}".`);
     }
   }
+  rules(spec.policies ?? [], "policy");
   names(spec.capabilities ?? [], "capability");
   for (const capability of spec.capabilities ?? []) {
     if (!capability.rules.length) {
       report(capability, "spex/empty-capability", `Capability "${capability.name}" has no rules.`);
     }
-    rules(capability.rules, ` in "${capability.name}"`);
+    rules(capability.rules, "rule", ` in "${capability.name}"`);
   }
-  rules(spec.outOfScope ?? []);
+  rules(spec.outOfScope ?? [], "exclusion");
   return diagnostics;
 }
 

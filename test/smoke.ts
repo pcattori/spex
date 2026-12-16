@@ -63,6 +63,8 @@ try {
           test.todo("can be renewed");
         });
       });
+      /** @spex policy */
+      test("all loans require a card", () => {});
       /**
        * @spex outOfScope
        * @spexKey print-only
@@ -73,6 +75,7 @@ try {
   );
   assert.deepEqual(JSON.parse(spex()), {
     terms,
+    policies: [{ name: "all loans require a card", examples: [] }],
     capabilities: [
       {
         name: "Borrow a book",
