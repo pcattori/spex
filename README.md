@@ -57,12 +57,17 @@ spec names should read on their own.
 ```ts
 import { describe, test } from "vitest";
 
-import { checkDuration, checkPrivacy, rejectDigitalLoan } from "./checks";
+import { checkDuration, checkLimit, checkPrivacy, rejectDigitalLoan } from "./checks";
 
 /** @spex capability */
 describe("Borrow a book", () => {
   test("A loan lasts two weeks", checkDuration);
   test.todo("A loan can be renewed once");
+  /**
+   * Holds count toward the limit.
+   * @spexName A reader borrows at most two books
+   */
+  test.each(["print", "audio"])("reject a third %s book", checkLimit);
 });
 
 /** @spex rule */
@@ -83,22 +88,24 @@ test("Digital loans are rejected", rejectDigitalLoan);
 | `@spex capability` | `capabilities` | A suite named for a caller's goal. Its children are rules.              |
 | `@spex outOfScope` | `outOfScope`   | A test or suite specifying what happens when something isn't supported. |
 
-**Nesting supplies the rest.** A rule or exclusion can be a single test or a
-suite whose tests are examples. A capability's rules are inferred, so annotate
-only top-level rules with `@spex rule`. Each `test.each` row is a separate rule
-or example. Don't annotate inferred children with `@spex`. Unrelated tests
-outside annotated suites don't appear in the spec.
+**Nesting supplies the rest.** A rule or exclusion can be a single test, a
+`test.each` whose rows are its examples, or a suite whose tests are examples.
+Name a `test.each` rule with `@spexName`, since its title names the rows. Inside
+a rule's suite, `test.each` rows are examples too. A capability's rules are
+inferred, so annotate only top-level rules with `@spex rule`. Don't annotate
+inferred children with `@spex`. Unrelated tests outside annotated suites don't
+appear in the spec.
 
 Use `.todo` for pending behavior. On an exclusion, `test.todo("Digital loans
 are rejected")` means the rejection isn't built yet, not that digital lending
 is planned. `@spexUntil` is optional.
 
-| Metadata     | Where                                  | Purpose                                    |
-| ------------ | -------------------------------------- | ------------------------------------------ |
-| `@spexName`  | Term                                   | Override the name derived from the export. |
-| `@spexAvoid` | Term                                   | List competing names to avoid.             |
-| `@spexUntil` | Exclusion                              | State when the exclusion can be lifted.    |
-| `@spexKey`   | Any item, including rules and examples | Match the item across renames.             |
+| Metadata     | Where                                  | Purpose                                                  |
+| ------------ | -------------------------------------- | -------------------------------------------------------- |
+| `@spexName`  | Term, or a rule written as `test.each` | Override the derived name. A `test.each` rule needs one. |
+| `@spexAvoid` | Term                                   | List competing names to avoid.                           |
+| `@spexUntil` | Exclusion                              | State when the exclusion can be lifted.                  |
+| `@spexKey`   | Any item, including rules and examples | Match the item across renames.                           |
 
 ## Print and check a spec
 

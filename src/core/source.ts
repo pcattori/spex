@@ -60,6 +60,7 @@ export function spexTags(
   context: PluginContext,
   location: Location,
   kind: Declaration["type"] | "capability rule" | "example",
+  named = kind === "term",
 ) {
   const fields: Partial<Record<(typeof tags)[keyof typeof tags], string>> = {};
   if (!doc) return fields;
@@ -79,7 +80,12 @@ export function spexTags(
       continue;
     }
     const field = tags[tag as keyof typeof tags];
-    const allowed = field === "until" ? kind === "outOfScope" : field === "key" || kind === "term";
+    const allowed = {
+      key: true,
+      name: named,
+      avoid: kind === "term",
+      until: kind === "outOfScope",
+    }[field];
     if (!allowed) {
       context.report({
         code: "spex/unexpected-tag",
@@ -93,7 +99,7 @@ export function spexTags(
   return fields;
 }
 
-type Span = { start: number; end: number };
+export type Span = { start: number; end: number };
 interface ParsedSource {
   program: Program;
   locationAt: (offset: number) => Location;
@@ -157,7 +163,7 @@ function parseDoc(comment: Comment): Omit<Doc, "hash"> {
     } else if (tag === undefined) {
       prose.push(line);
     } else if (line !== "") {
-      tags.set(tag, `${tags.get(tag)} ${line}`.trim());
+      tags.set(tag, `${tags.get(tag)} ${line.trim()}`.trim());
     }
   }
   const description = paragraphs(prose);

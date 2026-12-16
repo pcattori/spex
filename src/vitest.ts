@@ -20,6 +20,7 @@ import {
   spexTags,
   type Doc,
   type FileOptions,
+  type Span,
 } from "./core/source.ts";
 
 interface Node {
@@ -30,6 +31,8 @@ interface Node {
   location: Location;
   /** Undefined for a test. */
   children: Node[] | undefined;
+  /** Groups the rows of one `.each` call, which are its children. */
+  each?: true;
 }
 
 export default function vitest(options: FileOptions): Plugin {
@@ -58,6 +61,8 @@ function readDeclaration(
 ) {
   const type = declarationType(node.doc, context, node.location);
   if (!type || !node.doc) {
+    // Rows share their call's TSDoc, already read above.
+    if (node.each) return;
     for (const child of node.children ?? []) readDeclaration(child, spec, context, selected);
     return;
   }
@@ -69,9 +74,10 @@ function readDeclaration(
     });
     return;
   }
+  let name = node.name;
   if (type === "capability") {
     if (!selected.includes("capabilities")) return;
-    if (!node.children) {
+    if (!node.children || node.each) {
       context.report({
         code: "vitest/unexpected-test",
         message: "A capability must be a suite.",
@@ -83,18 +89,21 @@ function readDeclaration(
       name: node.name,
       ...spexTags(node.doc, context, node.location, type),
       ...description(node.doc),
-      rules: node.children.map((child) => rule(child, context)),
+      rules: node.children.flatMap((child) => rule(child, context) ?? []),
     };
     locate(context, node, capability);
     (spec.capabilities ??= []).push(capability);
   } else {
     const section = type === "rule" ? "rules" : "outOfScope";
     if (!selected.includes(section)) return;
-    (spec[section] ??= []).push(rule(node, context, type));
+    const item = rule(node, context, type);
+    if (!item) return;
+    (spec[section] ??= []).push(item);
+    name = item.name;
   }
   context.declare?.(node.location.file, {
     type,
-    name: node.name,
+    name,
     line: node.location.line,
     hash: node.doc.hash(),
   });
@@ -132,8 +141,27 @@ function nodes(module: TestModule): Node[] {
     });
   }
   const source = parse(module.moduleId);
-  function node(task: TestCase | TestSuite): Node {
-    const statement = task.location && source.statementAt(task.location.line, task.location.column);
+  // Groups consecutive tests from the same `.each` call, which share its statement.
+  function children(tasks: (TestCase | TestSuite)[]): Node[] {
+    const nodes: Node[] = [];
+    let call: Span | undefined;
+    for (const task of tasks) {
+      const statement =
+        task.location && source.statementAt(task.location.line, task.location.column);
+      const item = node(task, statement);
+      const group = nodes.at(-1);
+      if (task.type === "test" && task.options.each) {
+        if (group?.each && statement && call === statement) group.children?.push(item);
+        else nodes.push({ ...item, todo: false, skipped: false, children: [item], each: true });
+        call = statement;
+      } else {
+        nodes.push(item);
+        call = undefined;
+      }
+    }
+    return nodes;
+  }
+  function node(task: TestCase | TestSuite, statement: Span | undefined): Node {
     return {
       name: task.name,
       doc: statement === undefined ? undefined : source.docAt(statement),
@@ -144,10 +172,10 @@ function nodes(module: TestModule): Node[] {
         line: task.location?.line ?? 1,
         column: task.location?.column ?? 1,
       },
-      children: task.type === "suite" ? task.children.array().map(node) : undefined,
+      children: task.type === "suite" ? children(task.children.array()) : undefined,
     };
   }
-  return module.children.array().map(node);
+  return children(module.children.array());
 }
 
 function locate(context: PluginContext, node: Node, item: object) {
@@ -165,16 +193,29 @@ function rule(
   node: Node,
   context: PluginContext,
   kind: "capability rule" | "rule" | "outOfScope" = "capability rule",
-): Rule {
+): Rule | undefined {
+  const tags = spexTags(node.doc, context, node.location, kind, node.each);
+  if (node.each && !tags.name) {
+    context.report({
+      code: "vitest/unnamed-each",
+      message: "Name this .each rule with @spexName.",
+      location: node.location,
+    });
+    return undefined;
+  }
   const rule: Rule = {
     name: node.name,
-    ...spexTags(node.doc, context, node.location, kind),
+    ...tags,
     ...description(node.doc),
     ...(node.todo && { todo: true }),
     examples: [],
   };
   locate(context, node, rule);
-  for (const child of node.children ?? []) {
+  // An `.each` rule's rows share its TSDoc, so they carry no tags of their own.
+  const examples = node.each
+    ? (node.children ?? []).map((row) => ({ ...row, doc: undefined }))
+    : (node.children ?? []).flatMap((child) => (child.each ? (child.children ?? []) : [child]));
+  for (const child of examples) {
     if (child.children) {
       context.report({
         code: "vitest/unexpected-suite",

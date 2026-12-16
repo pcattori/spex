@@ -86,6 +86,25 @@ test("TypeScript terms use exported names, definitions and naming tags", async (
   ]);
 });
 
+test("a tag's wrapped lines join with single spaces", async () => {
+  const root = fixture(
+    "domain.ts",
+    ts`
+      /**
+       * A work.
+       * @spex term
+       * @spexAvoid Item,
+       *   Thing
+       */
+      export type Book = string;
+    `,
+  );
+  const spec = await collect({ plugins: [typescript({ include: ["domain.ts"] })] }, root);
+  expect(Result.getOrThrow(spec).terms).toEqual([
+    { name: "Book", definition: "A work.", avoid: "Item, Thing" },
+  ]);
+});
+
 test("Markdown reads definitions and competing names", async () => {
   const root = fixture(
     "glossary.md",
