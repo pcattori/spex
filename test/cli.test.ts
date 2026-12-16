@@ -49,14 +49,14 @@ test("repeated section flags read a shared plugin once in section order", () => 
     let calls = 0;
     export default { plugins: [{ sections: ["outOfScope", "terms"], read: () => ({
       terms: [{ name: "Book", definition: "A work." }],
-      outOfScope: [{ name: "Exclusion " + ++calls, examples: [] }],
+      outOfScope: [{ name: "Item " + ++calls, examples: [] }],
     }) }] };
   `);
   const result = spex(root, "-s", "outOfScope", "--section", "terms", "--section", "outOfScope");
   expect(result.status, result.stderr).toBe(0);
   const spec = JSON.parse(result.stdout);
   expect(Object.keys(spec)).toEqual(["terms", "outOfScope"]);
-  expect(spec.outOfScope).toEqual([{ name: "Exclusion 1", examples: [] }]);
+  expect(spec.outOfScope).toEqual([{ name: "Item 1", examples: [] }]);
 });
 
 function annotatedProject() {

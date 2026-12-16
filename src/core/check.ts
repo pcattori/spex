@@ -80,7 +80,7 @@ function checkItems(spec: Spec, locations?: Locations): Diagnostic[] {
   function rules(items: Rule[], kind: string, parent = "") {
     names(items, kind, parent);
     for (const rule of items) {
-      if (kind !== "exclusion" && rule.until !== undefined) {
+      if (kind !== "out-of-scope item" && rule.until !== undefined) {
         report(
           rule,
           "spex/unexpected-until",
@@ -104,7 +104,7 @@ function checkItems(spec: Spec, locations?: Locations): Diagnostic[] {
     }
     rules(capability.rules, "rule", ` in "${capability.name}"`);
   }
-  rules(spec.outOfScope ?? [], "exclusion");
+  rules(spec.outOfScope ?? [], "out-of-scope item");
   return diagnostics;
 }
 

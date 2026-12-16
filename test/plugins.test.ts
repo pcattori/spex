@@ -159,7 +159,7 @@ test("Markdown renders example names verbatim as nested bullets", () => {
   `);
 });
 
-test("Markdown reads the condition for reconsidering an exclusion", async () => {
+test("Markdown reads the condition for reconsidering something out of scope", async () => {
   const root = fixture(
     "outOfScope.md",
     md`

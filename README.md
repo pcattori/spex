@@ -81,20 +81,20 @@ it("Digital loans are rejected", rejectDigitalLoan);
 | `@spex capability` | `capabilities` | A suite named for a caller's goal. Its children are rules.              |
 | `@spex outOfScope` | `outOfScope`   | A test or suite specifying what happens when something isn't supported. |
 
-**Nesting supplies the rest.** A rule, policy or exclusion can be a single test
+**Nesting supplies the rest.** A rule, policy or out-of-scope item can be a single test
 or a suite whose tests are examples. Each `test.each` row is a separate rule
 or example. Don't annotate inferred children with `@spex`. Unrelated tests
 outside annotated suites don't appear in the spec.
 
-Use `.todo` for pending behavior. On an exclusion, `it.todo("Digital loans
-are rejected")` means the rejection isn't built yet, not that digital lending
+Use `.todo` for pending behavior. With `@spex outOfScope`, `it.todo("Digital
+loans are rejected")` means the rejection isn't built yet, not that digital lending
 is planned. `@spexUntil` is optional.
 
 | Metadata     | Where                                  | Purpose                                    |
 | ------------ | -------------------------------------- | ------------------------------------------ |
 | `@spexName`  | Term                                   | Override the name derived from the export. |
 | `@spexAvoid` | Term                                   | List competing names to avoid.             |
-| `@spexUntil` | Exclusion                              | State when the exclusion can be lifted.    |
+| `@spexUntil` | Out-of-scope item                      | State when it could come into scope.       |
 | `@spexKey`   | Any item, including rules and examples | Match the item across renames.             |
 
 ## Print and check a spec
@@ -161,7 +161,7 @@ For hand-written specs, import `markdown` as the default export from
 `@pcattori/spex/markdown`. Add `markdown("spec/glossary.md", "terms")` to
 `plugins` to read a glossary. Each call reads one section. Use bold term names for
 the glossary, `##` headings for capabilities and bold bullets for rules,
-policies and exclusions. Indented prose becomes the rule description.
+policies and out-of-scope items. Indented prose becomes the rule description.
 
 A custom `Plugin` provides `sections` and `read(root, context, selected)`.
 Return a spec containing the selected sections. Use `context.report` for
