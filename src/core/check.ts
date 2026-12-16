@@ -1,4 +1,3 @@
-import * as Array from "effect/Array";
 import * as Result from "effect/Result";
 import * as SchemaIssue from "effect/SchemaIssue";
 import * as SchemaParser from "effect/SchemaParser";
@@ -7,10 +6,11 @@ import * as Struct from "effect/Struct";
 import {
   type Config,
   Spec,
-  type AdapterContext,
+  type PluginContext,
   type Diagnostic,
   type Location,
   type Rule,
+  type Section,
 } from "./model.ts";
 
 const decode = SchemaParser.decodeUnknownResult(Spec, { errors: "all", onExcessProperty: "error" });
@@ -107,46 +107,48 @@ function checkItems(spec: Spec, locations?: Locations): Diagnostic[] {
   return diagnostics;
 }
 
-async function collectSection(
+export async function collect(
   config: Config,
-  section: keyof Config,
   root: string,
+  selected: readonly Section[] = Struct.keys(Spec.fields),
 ): Promise<CheckedSpec> {
   const locations: Locations = new WeakMap();
   const issues: Diagnostic[] = [];
-  const context: AdapterContext = {
+  const context: PluginContext = {
     report: (diagnostic) => issues.push(diagnostic),
     locate: (item, location) => locations.set(item, location),
   };
-  const adapter = config[section];
-  if (!adapter)
-    return Result.fail([{ code: "spex/adapter-error", message: `Missing ${section} adapter.` }]);
-  let items;
-  try {
-    items = await adapter(root, context);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    const file =
-      error instanceof Error && "path" in error && typeof error.path === "string"
-        ? error.path
-        : undefined;
-    issues.push({
-      code: "spex/adapter-error",
-      message: `${section}: ${message}`,
-      ...(file && { location: { file } }),
-    });
-    return Result.fail(issues);
+  const parts: Spec[] = [];
+  for (const plugin of config.plugins) {
+    const sections = selected.filter((section) => plugin.sections.includes(section));
+    if (!sections.length) continue;
+    try {
+      const part = await plugin.read(root, context, sections);
+      parts.push(Struct.pick(part, sections));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const file =
+        error instanceof Error && "path" in error && typeof error.path === "string"
+          ? error.path
+          : undefined;
+      issues.push({
+        code: "spex/plugin-error",
+        message: `${sections.join(", ")}: ${message}`,
+        ...(file && { location: { file } }),
+      });
+    }
   }
-  const checked = validate({ [section]: items }, locations);
-  if (Result.isFailure(checked)) issues.push(...checked.failure);
+  const spec: Record<string, unknown> = {};
+  for (const section of selected) {
+    const groups = parts
+      .filter((part) => Object.hasOwn(part, section))
+      .map((part) => part[section]);
+    if (groups.length)
+      spec[section] = groups.every(Array.isArray)
+        ? groups.flat()
+        : groups.find((group) => !Array.isArray(group));
+  }
+  const checked = validate(spec, locations);
+  if (Result.isFailure(checked)) issues.unshift(...checked.failure);
   return issues.length ? Result.fail(issues) : checked;
-}
-
-export async function collect(config: Config, root: string): Promise<CheckedSpec> {
-  const results = await Promise.all(
-    Struct.keys(config).map((section) => collectSection(config, section, root)),
-  );
-  const [sections, failures] = Array.separate(results);
-  if (failures.length) return Result.fail(failures.flat());
-  return Result.succeed(sections.reduce<Spec>((spec, section) => ({ ...spec, ...section }), {}));
 }

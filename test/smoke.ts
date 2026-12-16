@@ -26,7 +26,8 @@ try {
   writeFileSync(
     path.join(cwd, "domain.ts"),
     ts`
-      /** A work in the catalog. */
+      /** A work in the catalog.
+       * @spex term */
       export type Book = { title: string };
     `,
   );
@@ -34,18 +35,15 @@ try {
     path.join(cwd, "spex.config.ts"),
     ts`
       import { defineConfig } from "@pcattori/spex";
-      import * as typescript from "@pcattori/spex/typescript";
-      import * as vitest from "@pcattori/spex/vitest";
+      import typescript from "@pcattori/spex/typescript";
+      import vitest from "@pcattori/spex/vitest";
 
       export default defineConfig({
-        terms: typescript.terms("domain.ts"),
-        capabilities: vitest.capabilities("library.test.ts"),
-        limits: vitest.limits("library.test.ts"),
+        plugins: [typescript({ include: ["domain.ts"] }), vitest({ include: ["*.test.ts"] })],
       });
     `,
   );
   const terms = [{ name: "Book", definition: "A work in the catalog." }];
-  assert.deepEqual(JSON.parse(spex("files")), ["domain.ts", "library.test.ts"]);
   assert.deepEqual(JSON.parse(spex("--section", "terms")), { terms });
 
   execFileSync("pnpm", ["add", "-D", `vitest@${manifest.devDependencies.vitest}`], {
@@ -57,19 +55,20 @@ try {
     ts`
       import { describe, test } from "vitest";
 
+      test("internal", () => {});
+      /** @spex capability */
       describe("Borrow a book", () => {
         describe("a loan lasts two weeks", () => {
           test("starts at checkout", () => { throw new Error("test bodies must not run"); });
           test.todo("can be renewed");
         });
       });
-      describe("Limits", () => {
-        /**
-         * @spexKey print-only
-         * @spexUntil Digital lending launches.
-         */
-        test.todo("only printed books are available");
-      });
+      /**
+       * @spex limit
+       * @spexKey print-only
+       * @spexUntil Digital lending launches.
+       */
+      test.todo("only printed books are available");
     `,
   );
   assert.deepEqual(JSON.parse(spex()), {
@@ -110,7 +109,8 @@ try {
   writeFileSync(
     path.join(cwd, "domain.ts"),
     ts`
-      /** A published work in the catalog. */
+      /** A published work in the catalog.
+       * @spex term */
       export type Book = { title: string };
     `,
   );

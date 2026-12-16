@@ -4,8 +4,23 @@ import { pathToFileURL } from "node:url";
 
 import type { TestCase, TestModule, TestSuite } from "vitest/node";
 
-import type { Adapter, AdapterContext, Capability, Example, Location, Rule } from "./core/model.ts";
-import { fileAdapter, parse, spexTags, type Doc } from "./core/source.ts";
+import type {
+  PluginContext,
+  Example,
+  Location,
+  Rule,
+  Section,
+  Plugin,
+  Spec,
+} from "./core/model.ts";
+import {
+  declarationType,
+  matches,
+  parse,
+  spexTags,
+  type Doc,
+  type FileOptions,
+} from "./core/source.ts";
 
 interface Node {
   name: string;
@@ -17,67 +32,65 @@ interface Node {
   children: Node[] | undefined;
 }
 
-const limitsSuite = /^limits$/iu;
-
-/**
- * Each top-level suite is a capability. A suite inside it is a rule whose tests
- * are its examples; a test inside it is a rule with no examples.
- */
-export function capabilities(file: string): Adapter<Capability[]> {
-  return fileAdapter(file, async (root, context) => {
-    const result: Capability[] = [];
-    for (const node of await tree(root, file)) {
-      if (!node.children) {
-        context?.report({
-          code: "vitest/unexpected-test",
-          message: `Test "${node.name}" must be inside a capability.`,
-          location: node.location,
-        });
-      } else if (!limitsSuite.test(node.name)) {
-        const capability = {
-          name: node.name,
-          ...spexTags(node.doc, context, node.location, "capability"),
-          ...description(node.doc),
-          rules: rules(node.children, context),
-        };
-        locate(context, node, capability);
-        result.push(capability);
+export default function vitest(options: FileOptions): Plugin {
+  return {
+    sections: ["capabilities", "limits"],
+    async read(root, context, selected) {
+      const files = matches(root, options);
+      const modules = await collect(root, files);
+      const spec: Spec = {};
+      for (const file of files) {
+        const nodes = modules.get(file);
+        if (!nodes)
+          throw Object.assign(new Error("Vitest did not collect this file."), { path: file });
+        for (const node of nodes) readDeclaration(node, spec, context, selected);
       }
-    }
-    return result;
-  });
+      return spec;
+    },
+  };
 }
 
-/** Each top-level suite or test is a limit, shaped like a rule. */
-export function limits(file: string): Adapter<Rule[]> {
-  return fileAdapter(file, async (root, context) => {
-    const top = await tree(root, file);
-    return rules(top.find((node) => limitsSuite.test(node.name))?.children ?? top, context);
-  });
-}
-
-const batches = new Map<string, { files: Set<string>; trees: Promise<Map<string, Node[]>> }>();
-
-// Starting Vitest is the slow part, so files asked for in the same tick are collected together.
-function tree(root: string, file: string): Promise<Node[]> {
-  const absolute = path.resolve(root, file);
-  let batch = batches.get(root);
-  if (!batch) {
-    const files = new Set<string>();
-    const trees = Promise.resolve().then(() => {
-      batches.delete(root);
-      return collect(root, [...files]);
-    });
-    batch = { files, trees };
-    batches.set(root, batch);
+function readDeclaration(
+  node: Node,
+  spec: Spec,
+  context: PluginContext,
+  selected: readonly Section[],
+) {
+  const type = declarationType(node.doc, context, node.location);
+  if (!type) {
+    for (const child of node.children ?? []) readDeclaration(child, spec, context, selected);
+    return;
   }
-  batch.files.add(absolute);
-  return batch.trees.then((trees) => {
-    const result = trees.get(absolute);
-    if (!result)
-      throw Object.assign(new Error("Vitest did not collect this file."), { path: absolute });
-    return result;
-  });
+  if (type === "term") {
+    context.report({
+      code: "spex/unexpected-tag",
+      message: "Unexpected @spex term on a Vitest task.",
+      location: node.location,
+    });
+    return;
+  }
+  if (type === "capability") {
+    if (!selected.includes("capabilities")) return;
+    if (!node.children) {
+      context.report({
+        code: "vitest/unexpected-test",
+        message: "A capability must be a suite.",
+        location: node.location,
+      });
+      return;
+    }
+    const capability = {
+      name: node.name,
+      ...spexTags(node.doc, context, node.location, type),
+      ...description(node.doc),
+      rules: node.children.map((child) => rule(child, context)),
+    };
+    locate(context, node, capability);
+    (spec.capabilities ??= []).push(capability);
+  } else {
+    if (!selected.includes("limits")) return;
+    (spec.limits ??= []).push(rule(node, context, type));
+  }
 }
 
 /**
@@ -130,10 +143,10 @@ function nodes(module: TestModule): Node[] {
   return module.children.array().map(node);
 }
 
-function locate(context: AdapterContext | undefined, node: Node, item: object) {
-  context?.locate(item, node.location);
-  if (node.skipped) {
-    context?.report({
+function locate(context: PluginContext, node: Node, item: object) {
+  context.locate(item, node.location);
+  if (node.skipped && !node.children?.length) {
+    context.report({
       code: "vitest/skipped",
       message: `"${node.name}" is skipped. Use todo for pending behavior.`,
       location: node.location,
@@ -141,35 +154,33 @@ function locate(context: AdapterContext | undefined, node: Node, item: object) {
   }
 }
 
-function rules(children: Node[], context?: AdapterContext): Rule[] {
-  return children.map((node) => {
-    const rule: Rule = {
-      name: node.name,
-      ...spexTags(node.doc, context, node.location, "rule"),
-      ...description(node.doc),
-      ...(node.todo && { todo: true }),
-      examples: [],
-    };
-    locate(context, node, rule);
-    for (const child of node.children ?? []) {
-      if (child.children) {
-        context?.report({
-          code: "vitest/unexpected-suite",
-          message: `Expected an example, found suite "${child.name}".`,
-          location: child.location,
-        });
-        continue;
-      }
-      const example: Example = {
-        name: child.name,
-        ...spexTags(child.doc, context, child.location, "example"),
-        ...(child.todo && { todo: true }),
-      };
-      locate(context, child, example);
-      rule.examples.push(example);
+function rule(node: Node, context: PluginContext, kind: "rule" | "limit" = "rule"): Rule {
+  const rule: Rule = {
+    name: node.name,
+    ...spexTags(node.doc, context, node.location, kind),
+    ...description(node.doc),
+    ...(node.todo && { todo: true }),
+    examples: [],
+  };
+  locate(context, node, rule);
+  for (const child of node.children ?? []) {
+    if (child.children) {
+      context.report({
+        code: "vitest/unexpected-suite",
+        message: `Expected an example, found suite "${child.name}".`,
+        location: child.location,
+      });
+      continue;
     }
-    return rule;
-  });
+    const example: Example = {
+      name: child.name,
+      ...spexTags(child.doc, context, child.location, "example"),
+      ...(child.todo && { todo: true }),
+    };
+    locate(context, child, example);
+    rule.examples.push(example);
+  }
+  return rule;
 }
 
 function description(doc: Doc | undefined): { description?: string } {

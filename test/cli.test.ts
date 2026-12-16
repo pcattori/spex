@@ -25,12 +25,12 @@ function spex(cwd: string, ...args: string[]) {
   });
 }
 
-test("finds the nearest config and runs only the selected adapters", () => {
+test("finds the nearest config and runs only the selected plugins", () => {
   const root = project(ts`
-    export default {
-      terms: () => [{ name: "Book", definition: "A work in the catalog." }],
-      limits: () => { throw new Error("not selected"); },
-    };
+    export default { plugins: [
+      { sections: ["terms"], read: () => ({ terms: [{ name: "Book", definition: "A work in the catalog." }] }) },
+      { sections: ["limits"], read: () => { throw new Error("not selected"); } },
+    ] };
   `);
   const nested = path.join(root, "nested");
   mkdirSync(nested);
@@ -41,14 +41,13 @@ test("finds the nearest config and runs only the selected adapters", () => {
   });
 });
 
-test("repeated section flags select each adapter once in section order", () => {
+test("repeated section flags read a shared plugin once in section order", () => {
   const root = project(ts`
     let calls = 0;
-    export default {
-      terms: () => [{ name: "Book", definition: "A work." }],
-      capabilities: () => { throw new Error("not selected"); },
-      limits: () => [{ name: "Limit " + ++calls, examples: [] }],
-    };
+    export default { plugins: [{ sections: ["limits", "terms"], read: () => ({
+      terms: [{ name: "Book", definition: "A work." }],
+      limits: [{ name: "Limit " + ++calls, examples: [] }],
+    }) }] };
   `);
   const result = spex(root, "-s", "limits", "--section", "terms", "--section", "limits");
   expect(result.status, result.stderr).toBe(0);
@@ -57,119 +56,164 @@ test("repeated section flags select each adapter once in section order", () => {
   expect(spec.limits).toEqual([{ name: "Limit 1", examples: [] }]);
 });
 
-test("files lists the selected sections' sources once without running adapters", () => {
+function annotatedProject() {
   const root = project(ts`
-    import { terms } from "${pathToFileURL(path.resolve("src/typescript.ts")).href}";
-    import * as vitest from "${pathToFileURL(path.resolve("src/vitest.ts")).href}";
-    export default {
-      terms: terms("src/domain.ts"),
-      capabilities: vitest.capabilities("./books.test.ts"),
-      limits: vitest.limits("books.test.ts"),
-    };
+    import typescript from "${pathToFileURL(path.resolve("src/typescript.ts")).href}";
+    import vitest from "${pathToFileURL(path.resolve("src/vitest.ts")).href}";
+    export default { plugins: [
+      typescript({ include: ["src/**/*.ts", "src/book.ts"] }),
+      vitest({ include: ["**/*.test.ts", "books.test.ts"] }),
+    ] };
   `);
-  const result = spex(process.cwd(), "files", "--root", root);
-  expect(result.status, result.stderr).toBe(0);
-  expect(JSON.parse(result.stdout)).toEqual(["books.test.ts", "src/domain.ts"]);
-  for (const section of ["capabilities", "limits"]) {
-    expect(JSON.parse(spex(root, "files", "-s", section).stdout)).toEqual(["books.test.ts"]);
-  }
+  symlinkSync(path.resolve("node_modules"), path.join(root, "node_modules"), "junction");
+  mkdirSync(path.join(root, "src"));
+  writeFileSync(path.join(root, "src/internal.ts"), "export type Internal = number;");
+  writeFileSync(
+    path.join(root, "src/book.ts"),
+    ts`
+    /** A book 📖.
+     * @spex term
+     * @spexName Library Book */
+    export type Book = { title: string };
+  `,
+  );
+  writeFileSync(
+    path.join(root, "books.test.ts"),
+    ts`
+    import { describe, test } from "vitest";
+    test.skip("internal", () => {});
+    /** @spex capability */
+    describe("Borrow", () => {
+      test("Requires a card", () => { throw new Error("not run"); });
+    });
+    /** @spex limit */
+    test.todo("No digital loans");
+  `,
+  );
+  return root;
+}
+
+test("plugins merge across files and validate together", () => {
+  const root = annotatedProject();
+  const another = path.join(root, "src/more.test.ts");
+  writeFileSync(
+    another,
+    ts`
+    import {test} from "vitest";
+    /** A person who borrows books.
+     * @spex term */
+    export type Reader = { name: string };
+    /** @spex limit */
+    test("No renewals", () => {});
+  `,
+  );
+  const spec = spex(root);
+  expect(spec.status, spec.stderr).toBe(0);
+  expect(JSON.parse(spec.stdout)).toEqual({
+    terms: [
+      { name: "Library Book", definition: "A book 📖." },
+      { name: "Reader", definition: "A person who borrows books." },
+    ],
+    capabilities: [{ name: "Borrow", rules: [{ name: "Requires a card", examples: [] }] }],
+    limits: [
+      { name: "No digital loans", examples: [], todo: true },
+      { name: "No renewals", examples: [] },
+    ],
+  });
+  const md = spex(root, "--format", "md");
+  expect(md.stdout.match(/^# .+$/gm)).toEqual(["# Glossary", "# Behavior", "# Limits"]);
+  writeFileSync(
+    another,
+    ts`
+    import {test} from "vitest";
+    /** @spex limit */
+    test.todo("No digital loans");
+  `,
+  );
+  const invalid = spex(root, "check");
+  expect(invalid.status).toBe(1);
+  expect(invalid.stdout).toBe("");
+  expect(invalid.stderr).toMatch(/more.test.ts:3:.*spex\/duplicate-name/);
 });
 
-test("files combines overlapping declarations and skips adapters without files", () => {
-  const root = project(ts`
-    import path from "node:path";
-    function read() { throw new Error("must not collect"); }
-    export default {
-      terms: Object.assign(() => read(), { files: ["terms.ts", "shared.ts"] }),
-      capabilities: Object.assign(() => read(), {
-        files: [path.join(import.meta.dirname, "shared.ts"), "behavior.ts"],
-      }),
-      limits: read,
-    };
-  `);
-  const nested = path.join(root, "nested");
-  mkdirSync(nested);
-  const result = spex(nested, "files", "-s", "capabilities", "--section", "terms");
-  expect(result.status, result.stderr).toBe(0);
-  expect(JSON.parse(result.stdout)).toEqual(["behavior.ts", "shared.ts", "terms.ts"]);
-  expect(JSON.parse(spex(root, "files", "-s", "limits").stdout)).toEqual([]);
-});
-
-test("files rejects malformed declarations only in selected sections", () => {
-  const root = project(ts`
-    export default {
-      terms: Object.assign(() => [], { files: ["domain.ts", 42] }),
-      limits: Object.assign(() => [], { files: ["limits.ts"] }),
-    };
-  `);
-  expect(JSON.parse(spex(root, "files", "-s", "limits").stdout)).toEqual(["limits.ts"]);
-  const result = spex(root, "files");
+test("check rejects unknown, conflicting and nested declaration types", () => {
+  const root = annotatedProject();
+  writeFileSync(
+    path.join(root, "books.test.ts"),
+    ts`
+    import { describe, test } from "vitest";
+    /** @spex polcy */
+    test.todo("Typo");
+    /** @spex capability
+     * @spex limit */
+    test.todo("Ambiguous");
+    /** @spex capability */
+    describe("Borrow", () => {
+      /** @spex limit */
+      test.todo("Nested");
+    });
+  `,
+  );
+  const result = spex(root, "check");
   expect(result.status).toBe(1);
-  expect(result.stdout).toBe("");
-  expect(result.stderr).toContain("terms.files");
-});
-
-test("files lists Markdown sources without reading them", () => {
-  const root = project(ts`
-    import * as md from "${pathToFileURL(path.resolve("src/markdown.ts")).href}";
-    export default {
-      terms: md.terms("glossary.md"),
-      capabilities: md.capabilities("behavior.md"),
-      limits: md.limits("limits.md"),
-    };
-  `);
-  const result = spex(root, "files", "--format", "md");
-  expect(result.status, result.stderr).toBe(0);
-  expect(result.stdout.trimEnd()).toBe("- `behavior.md`\n- `glossary.md`\n- `limits.md`");
+  expect(result.stderr).toMatch(/books.test.ts:3:.*polcy/);
+  expect(result.stderr).toMatch(/books.test.ts:6:.*capability.*limit/);
+  expect(result.stderr).toMatch(/books.test.ts:10:.*spex\/unexpected-tag/);
 });
 
 test.each([
   { args: ["--format", "html"], message: "Unknown format" },
   { args: ["--section", "rules"], message: "Unknown section" },
   { args: ["-s", "terms,limits"], message: "Unknown section" },
-  { args: ["-s", "limits"], message: "no limits adapter" },
+  { args: ["-s", "limits"], message: "no plugin for limits" },
   { args: ["terms"], message: "--section" },
   { args: ["check", "terms"], message: "--section" },
-  { args: ["files", "terms"], message: "--section" },
-  { args: ["files", "-s", "limits"], message: "no limits adapter" },
   { args: ["diff", "base.json", "terms"], message: "--section" },
 ])("rejects unsupported or unconfigured requests: $args", ({ args, message }) => {
-  const result = spex(project("export default {};"), ...args);
+  const result = spex(project("export default { plugins: [] };"), ...args);
   expect(result.status).toBe(1);
   expect(result.stdout).toBe("");
   expect(result.stderr).toContain(message);
 });
 
-test("reports invalid adapters with the config path", () => {
-  const root = project("export default { terms: 42 };");
+test("reports invalid plugins with the config path", () => {
+  const root = project('export default { plugins: [{sections: ["terms"], read: 42}] };');
   const result = spex(process.cwd(), "--root", root);
   expect(result.status).toBe(1);
   expect(
     result.stderr.startsWith(`${path.relative(process.cwd(), path.join(root, "spex.config.ts"))}:`),
   ).toBe(true);
-  expect(result.stderr).toContain("an adapter function");
+  expect(result.stderr).toContain("a plugin read function");
+});
+
+test("rejects unknown config keys", () => {
+  const result = spex(project("export default { plugins: [], plugin: [] };"));
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("plugin");
 });
 
 test("diagnostics use the invocation directory, not the config directory", () => {
   const root = project(ts`
-    import { terms } from "${pathToFileURL(path.resolve("src/typescript.ts")).href}";
-    export default { terms: terms("domain.ts"), limits: () => [{ name: "", examples: [] }] };
+    import typescript from "${pathToFileURL(path.resolve("src/typescript.ts")).href}";
+    export default { plugins: [typescript({ include: ["domain.ts"] }), {
+      sections: ["limits"], read: () => ({ limits: [{ name: "", examples: [] }] })
+    }] };
   `);
   const nested = path.join(root, "nested");
   mkdirSync(nested);
-  writeFileSync(path.join(root, "domain.ts"), "export type Book = string;");
+  writeFileSync(path.join(root, "domain.ts"), "/** @spex term */\nexport type Book = string;");
   const result = spex(nested, "check");
-  expect(result.stderr).toContain(`${path.join("..", "domain.ts")}:1:1:`);
+  expect(result.stderr).toContain(`${path.join("..", "domain.ts")}:2:1:`);
   expect(result.stderr).toContain(`${path.join("..", "spex.config.ts")}:`);
   const missing = spex(nested, "diff", "missing.json");
   expect(missing.stderr).toMatch(/^missing.json:/);
   expect(missing.stderr).not.toContain(nested);
 });
 
-test("adapter file errors don't repeat absolute paths in their messages", () => {
+test("source file errors don't repeat absolute paths in their messages", () => {
   const root = project(ts`
-    import { terms } from "${pathToFileURL(path.resolve("src/typescript.ts")).href}";
-    export default { terms: terms("domain.ts") };
+    import typescript from "${pathToFileURL(path.resolve("src/typescript.ts")).href}";
+    export default { plugins: [typescript({ include: ["domain.ts"] })] };
   `);
   const missing = spex(root, "check");
   expect(missing.stderr).toContain("domain.ts");
@@ -180,36 +224,40 @@ test("adapter file errors don't repeat absolute paths in their messages", () => 
   expect(invalid.stderr).not.toContain(root);
 });
 
-test("check combines adapter and model diagnostics without printing a partial spec", () => {
+test("check combines plugin and model diagnostics without printing a partial spec", () => {
   const root = project(ts`
-    import { terms } from "${pathToFileURL(path.resolve("src/typescript.ts")).href}";
-    export default {
-      terms: terms("domain.ts"),
-      capabilities: () => [{ name: "Borrow", rules: [] }],
-      limits: (root, context) => {
-        context.report({ code: "custom/problem", message: "Invalid limit" });
-        return [];
+    import typescript from "${pathToFileURL(path.resolve("src/typescript.ts")).href}";
+    export default { plugins: [typescript({ include: ["domain.ts"] }), {
+      sections: ["capabilities"],
+      read(root, context) {
+        context.report({ code: "custom/problem", message: "Invalid capability" });
+        return {capabilities: [{ name: "Borrow", rules: [] }]};
       },
-    };
+    }] };
   `);
   writeFileSync(
     path.join(root, "domain.ts"),
     ts`
+      /** @spex term */
       export type Book = string;
+      /** @spex term */
       export function helper() {}
-      /** A library. */
+      /** A library.
+       * @spex term */
       export const Library = {};
-      /** Another library. */
+      /** Another library.
+       * @spex term */
       export type Library = typeof Library;
+      /** @spex term */
       export const First = {}, Second = {};
     `,
   );
   const result = spex(root, "check");
   expect(result.status).toBe(1);
   expect(result.stdout).toBe("");
-  expect(result.stderr).toContain("domain.ts:1:1");
-  expect(result.stderr).toContain("spex/missing-definition");
   expect(result.stderr).toContain("domain.ts:2:1");
+  expect(result.stderr).toContain("spex/missing-definition");
+  expect(result.stderr).toContain("domain.ts:4:1");
   expect(result.stderr).toContain("typescript/unsupported-export");
   expect(result.stderr).toContain("typescript/ambiguous-documentation");
   expect(result.stderr).toContain("typescript/multiple-declarations");
@@ -217,37 +265,38 @@ test("check combines adapter and model diagnostics without printing a partial sp
   expect(result.stderr).toContain("custom/problem");
 });
 
-test("adapter failures don't hide diagnostics from other sections", () => {
+test("plugin failures don't hide diagnostics from other sections", () => {
   const root = project(ts`
-    import * as markdown from "${pathToFileURL(path.resolve("src/markdown.ts")).href}";
-    export default {
-      terms: markdown.terms("glossary.md"),
-      capabilities: markdown.capabilities("behavior.md"),
-      limits: async () => { throw new Error("Cannot read limits"); },
-    };
+    import markdown from "${pathToFileURL(path.resolve("src/markdown.ts")).href}";
+    export default { plugins: [
+      markdown("glossary.md", "terms"),
+      markdown("capabilities.md", "capabilities"),
+      { sections: ["limits"], read: async () => { throw new Error("Cannot read limits"); } },
+    ] };
   `);
   writeFileSync(path.join(root, "glossary.md"), "# Glossary\n\n**Book**:");
   writeFileSync(
-    path.join(root, "behavior.md"),
+    path.join(root, "capabilities.md"),
     "## Borrow\n\n- **A loan expires.**\n\n- **A loan expires.**",
   );
   const result = spex(root, "check");
   expect(result.status).toBe(1);
   expect(result.stderr).toContain("Cannot read limits");
   expect(result.stderr).toMatch(/glossary.md:3:1.*spex\/missing-definition/);
-  expect(result.stderr).toMatch(/behavior.md:5:1.*spex\/duplicate-name/);
+  expect(result.stderr).toMatch(/capabilities.md:5:1.*spex\/duplicate-name/);
 });
 
 test("check points each schema issue at the nearest located item", () => {
   const root = project(ts`
-    export default {
-      capabilities(root, context) {
+    export default { plugins: [{
+      sections: ["capabilities"],
+      read(root, context) {
         const rule = { name: "A card is required", examples: [{ name: 42 }, {}] };
         context.locate(rule, { file: "books.ts", line: 3, column: 1 });
         context.locate(rule.examples[0], { file: "books.ts", line: 4, column: 3 });
-        return [{ name: "Borrow", rules: [rule] }];
+        return {capabilities: [{ name: "Borrow", rules: [rule] }]};
       },
-    };
+    }] };
   `);
   const result = spex(root, "check");
   expect(result.status).toBe(1);
@@ -263,7 +312,7 @@ test("check points each schema issue at the nearest located item", () => {
 });
 
 test("diff reports each invalid baseline field separately with its path", () => {
-  const root = project("export default { terms: () => [] };");
+  const root = project("export default { plugins: [] };");
   writeFileSync(
     path.join(root, "base.json"),
     '{"terms":[{"name":"Book"},{"name":42,"definition":false}]}',
@@ -288,10 +337,10 @@ test("diff reports each invalid baseline field separately with its path", () => 
 test("check validates selected sections and scopes duplicates to siblings", () => {
   const root = project(ts`
     const rule = { name: "Available", key: "availability", examples: [{ name: "Today" }] };
-    export default {
-      capabilities: () => ["Buy", "Borrow"].map(name => ({ name, rules: [rule] })),
-      limits: () => [{ name: " ", examples: [{ name: "x" }, { name: "x" }] }],
-    };
+    export default { plugins: [{ sections: ["capabilities", "limits"], read: () => ({
+      capabilities: ["Buy", "Borrow"].map(name => ({ name, rules: [rule] })),
+      limits: [{ name: " ", examples: [{ name: "x" }, { name: "x" }] }],
+    }) }] };
   `);
   expect(spex(root, "check", "-s", "capabilities")).toMatchObject({
     status: 0,
@@ -306,14 +355,15 @@ test("check validates selected sections and scopes duplicates to siblings", () =
 
 test("check reports unknown Spex tags on terms without policing other tags", () => {
   const root = project(ts`
-    import { terms } from "${pathToFileURL(path.resolve("src/typescript.ts")).href}";
-    export default { terms: terms("domain.ts") };
+    import typescript from "${pathToFileURL(path.resolve("src/typescript.ts")).href}";
+    export default { plugins: [typescript({ include: ["domain.ts"] })] };
   `);
   writeFileSync(
     path.join(root, "domain.ts"),
     ts`
       /**
        * A book.
+       * @spex term
        * @spexNmae Novel
        * @see Author
        */
@@ -322,22 +372,22 @@ test("check reports unknown Spex tags on terms without policing other tags", () 
   );
   const result = spex(root, "check");
   expect(result.status).toBe(1);
-  expect(result.stderr).toMatch(/domain.ts:6:1.*@spexNmae.*spex\/unknown-tag/);
+  expect(result.stderr).toMatch(/domain.ts:7:1.*@spexNmae.*spex\/unknown-tag/);
   expect(result.stderr).not.toContain("@see");
 });
 
 test("check reports skipped, misplaced, and duplicate Vitest tasks at their declarations", () => {
   const root = project(ts`
-    import { capabilities } from "${pathToFileURL(path.resolve("src/vitest.ts")).href}";
-    export default { capabilities: capabilities("books.test.ts") };
+    import vitest from "${pathToFileURL(path.resolve("src/vitest.ts")).href}";
+    export default { plugins: [vitest({ include: ["books.test.ts"] })] };
   `);
   symlinkSync(path.resolve("node_modules"), path.join(root, "node_modules"), "junction");
   writeFileSync(
     path.join(root, "books.test.ts"),
     ts`
       import { describe, test } from "vitest";
-      test("outside a capability", () => {});
-      describe("Borrow", () => {
+      /** @spex capability */ test("not a suite", () => {});
+      /** @spex capability */ describe("Borrow", () => {
         test.skip("inactive", () => {});
         describe("A card is required", () => {
           describe("extra suite", () => { test.todo("example"); });
@@ -364,7 +414,7 @@ test("check reports skipped, misplaced, and duplicate Vitest tasks at their decl
   expect(result.stderr).toMatch(/books.test.ts:4:\d+.*vitest\/skipped/);
   expect(result.stderr).toMatch(/books.test.ts:6:\d+.*vitest\/unexpected-suite/);
   expect(result.stderr).toMatch(/books.test.ts:8:\d+.*spex\/duplicate-name/);
-  expect(result.stderr).toMatch(/books.test.ts:10:\d+.*spex\/unexpected-until/);
+  expect(result.stderr).toMatch(/books.test.ts:10:\d+.*spex\/unexpected-tag/);
   expect(result.stderr).toMatch(/books.test.ts:12:\d+.*spex\/empty-key/);
   expect(result.stderr).toMatch(/books.test.ts:14:\d+.*Books only.*spex\/duplicate-key/);
   expect(result.stderr).toMatch(/books.test.ts:17:\d+.*@spexKye.*spex\/unknown-tag/);
@@ -374,7 +424,7 @@ test("check reports skipped, misplaced, and duplicate Vitest tasks at their decl
 test("diff requires a baseline and never compares an ambiguous current spec", () => {
   const root = project(ts`
     const term = {name: "Book", definition: "A work."};
-    export default { terms: () => [term, term] };
+    export default { plugins: [{ sections: ["terms"], read: () => ({ terms: [term, term] }) }] };
   `);
   writeFileSync(path.join(root, "base.json"), "{}");
   expect(spex(root, "diff").stderr).toContain("baseline.json");
@@ -388,14 +438,15 @@ test("diff requires a baseline and never compares an ambiguous current spec", ()
 
 test("Vitest nesting determines rules and examples, not their titles", () => {
   const root = project(ts`
-    import { capabilities } from "${pathToFileURL(path.resolve("src/vitest.ts")).href}";
-    export default { capabilities: capabilities("books.test.ts") };
+    import vitest from "${pathToFileURL(path.resolve("src/vitest.ts")).href}";
+    export default { plugins: [vitest({ include: ["books.test.ts"] })] };
   `);
   symlinkSync(path.resolve("node_modules"), path.join(root, "node_modules"), "junction");
   writeFileSync(
     path.join(root, "books.test.ts"),
     ts`
       import { describe, test } from "vitest";
+      /** @spex capability */
       describe("Borrow", () => {
         describe("Limits", () => {
           test("Two books per person", () => {});
@@ -420,15 +471,16 @@ test("Vitest nesting determines rules and examples, not their titles", () => {
 
 test("diff matches keyed Vitest items without repeating unchanged examples", () => {
   const root = project(ts`
-    import { capabilities } from "${pathToFileURL(path.resolve("src/vitest.ts")).href}";
-    export default { capabilities: capabilities("books.test.ts") };
+    import vitest from "${pathToFileURL(path.resolve("src/vitest.ts")).href}";
+    export default { plugins: [vitest({ include: ["books.test.ts"] })] };
   `);
   symlinkSync(path.resolve("node_modules"), path.join(root, "node_modules"), "junction");
   writeFileSync(
     path.join(root, "books.test.ts"),
     ts`
       import { describe, test } from "vitest";
-      /** @spexKey borrow */
+      /** @spex capability
+       * @spexKey borrow */
       describe("Borrow a book", () => {
         /**
          * Starts at checkout.
@@ -471,12 +523,12 @@ test("diff matches keyed Vitest items without repeating unchanged examples", () 
 
 test("diff matches by key or name and treats a different key as a replacement", () => {
   const root = project(ts`
-    export default {
-      terms: () => [
+    export default { plugins: [{ sections: ["terms"], read: () => ({
+      terms: [
         { name: "Novel", key: "Book", definition: "A work." },
         { name: "Card", key: "library-card", definition: "A pass." },
       ],
-    };
+    }) }] };
   `);
   const book = { name: "Book", definition: "A work." };
   const card = { name: "Card", definition: "A pass." };
@@ -497,9 +549,9 @@ test("diff matches by key or name and treats a different key as a replacement", 
 
 test("diff treats an unkeyed renamed rule as a removal and an addition", () => {
   const root = project(ts`
-    export default {
-      capabilities: () => [{ name: "Borrow", rules: [{ name: "Three weeks", examples: [] }] }],
-    };
+    export default { plugins: [{ sections: ["capabilities"], read: () => ({
+      capabilities: [{ name: "Borrow", rules: [{ name: "Three weeks", examples: [] }] }],
+    }) }] };
   `);
   const before = { name: "Two weeks", examples: [] };
   const after = { name: "Three weeks", examples: [] };
@@ -517,13 +569,13 @@ test("diff treats an unkeyed renamed rule as a removal and an addition", () => {
 
 test("Markdown diff groups sibling changes even across an intervening edit", () => {
   const root = project(ts`
-    export default {
-      capabilities: () => [{ name: "Borrow", rules: [
+    export default { plugins: [{ sections: ["capabilities"], read: () => ({
+      capabilities: [{ name: "Borrow", rules: [
         { name: "A card is required", examples: [] },
         { name: "Renewals are free", examples: [], todo: true },
         { name: "A loan lasts three weeks", examples: [] },
       ] }],
-    };
+    }) }] };
   `);
   writeFileSync(
     path.join(root, "base.json"),
@@ -557,10 +609,10 @@ test("Markdown diff groups sibling changes even across an intervening edit", () 
 
 test("diff identifies edits by path, including removed optional fields, without repeating parents", () => {
   const root = project(ts`
-    export default {
-      terms: () => [{name: "Book", definition: "A published work."}],
-      limits: () => [{name: "Print only", examples: [{name: "No ebooks"}], until: "Next year"}],
-    };
+    export default { plugins: [{ sections: ["terms", "limits"], read: () => ({
+      terms: [{name: "Book", definition: "A published work."}],
+      limits: [{name: "Print only", examples: [{name: "No ebooks"}], until: "Next year"}],
+    }) }] };
   `);
   const removed = {
     name: "Borrow",
@@ -610,10 +662,10 @@ test("diff ignores order at every level and only compares the requested sections
   const root = project(ts`
     const examples = [{ name: "Now" }, { name: "Later" }];
     const rules = ["Renew", "Return"].map(name => ({ name, examples }));
-    export default {
-      capabilities: () => ["Books", "Videos"].map(name => ({ name, rules })),
-      terms: () => { throw new Error("not selected") },
-    };
+    export default { plugins: [
+      { sections: ["capabilities"], read: () => ({capabilities: ["Books", "Videos"].map(name => ({ name, rules }))}) },
+      { sections: ["terms"], read: () => { throw new Error("not selected") } },
+    ] };
   `);
   const examples = [{ name: "Later" }, { name: "Now" }];
   const rules = ["Return", "Renew"].map((name) => ({ name, examples }));
@@ -629,12 +681,12 @@ test("diff ignores order at every level and only compares the requested sections
 
 test("diff reports a whole added capability once, with all its rules and examples", () => {
   const root = project(ts`
-    export default {
-      capabilities: () => [{name: "Borrow", rules: [
+    export default { plugins: [{ sections: ["capabilities"], read: () => ({
+      capabilities: [{name: "Borrow", rules: [
         {name: "A loan lasts two weeks", examples: [{name: "Starts today"}, {name: "Renewable", todo: true}]},
         {name: "A card is required", examples: []},
       ]}],
-    };
+    }) }] };
   `);
   writeFileSync(path.join(root, "base.json"), '{"capabilities":[]}');
   const result = spex(root, "diff", "base.json");
@@ -672,7 +724,7 @@ test.each([
   ],
   ['{"limits":[{"name":"One","examples":[]},{"name":"One","examples":[]}]}', "spex/duplicate-name"],
 ])("diff rejects an invalid baseline: %s", (text, problem) => {
-  const root = project("export default { terms: () => [] };");
+  const root = project("export default { plugins: [] };");
   writeFileSync(path.join(root, "base.json"), text);
   const result = spex(root, "diff", "base.json");
   expect(result.status).toBe(1);

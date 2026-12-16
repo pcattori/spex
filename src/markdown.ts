@@ -2,36 +2,26 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import type { Change, Item } from "./core/diff.ts";
-import type { Adapter, AdapterContext, Capability, Rule, Spec, Term } from "./core/model.ts";
-import { fileAdapter, paragraphs } from "./core/source.ts";
+import type { PluginContext, Capability, Rule, Spec, Term, Section, Plugin } from "./core/model.ts";
+import { paragraphs } from "./core/source.ts";
 
-/** Reads a hand-written glossary in the spec skill's format. */
-export function terms(file: string): Adapter<Term[]> {
-  return fileAdapter(file, (root, context) => readGlossary(path.resolve(root, file), context));
-}
-
-/**
- * Reads hand-written behavior in the spec skill's format. Indented prose under
- * a rule can't be told apart from its examples, so it's all read as the rule's
- * description.
- */
-export function capabilities(file: string): Adapter<Capability[]> {
-  return fileAdapter(file, (root, context) => readBehavior(path.resolve(root, file), context));
-}
-
-/** Reads hand-written limits in the spec skill's format. */
-export function limits(file: string): Adapter<Rule[]> {
-  return fileAdapter(file, (root, context) => {
-    const absolute = path.resolve(root, file);
-    return readRules(lines(absolute), absolute, context);
-  });
+export default function markdown(file: string, section: Section): Plugin {
+  return {
+    sections: [section],
+    read(root, context) {
+      const absolute = path.resolve(root, file);
+      if (section === "terms") return { terms: readGlossary(absolute, context) };
+      if (section === "capabilities") return { capabilities: readCapabilities(absolute, context) };
+      return { [section]: readRules(lines(absolute), absolute, context) };
+    },
+  };
 }
 
 function lines(file: string): string[] {
   return readFileSync(file, "utf8").split("\n");
 }
 
-function readGlossary(file: string, context?: AdapterContext): Term[] {
+function readGlossary(file: string, context: PluginContext): Term[] {
   const result: Term[] = [];
   const text = lines(file);
   for (let start = 0; start < text.length; start++) {
@@ -50,13 +40,13 @@ function readGlossary(file: string, context?: AdapterContext): Term[] {
       definition: paragraphs([definition]) ?? "",
       ...(avoid ? { avoid: paragraphs([avoid]) ?? avoid } : {}),
     };
-    context?.locate(term, { file, line, column: 1 });
+    context.locate(term, { file, line, column: 1 });
     result.push(term);
   }
   return result;
 }
 
-function readBehavior(file: string, context?: AdapterContext): Capability[] {
+function readCapabilities(file: string, context: PluginContext): Capability[] {
   const text = lines(file);
   const result: Capability[] = [];
   let start = 0;
@@ -68,7 +58,7 @@ function readBehavior(file: string, context?: AdapterContext): Capability[] {
       }
       if (line.startsWith("## ")) {
         const capability = { name: line.slice(3).trim(), rules: [] };
-        context?.locate(capability, { file, line: index + 1, column: 1 });
+        context.locate(capability, { file, line: index + 1, column: 1 });
         result.push(capability);
         start = index + 1;
       }
@@ -77,7 +67,7 @@ function readBehavior(file: string, context?: AdapterContext): Capability[] {
   return result;
 }
 
-function readRules(text: string[], file: string, context?: AdapterContext, offset = 0): Rule[] {
+function readRules(text: string[], file: string, context: PluginContext, offset = 0): Rule[] {
   const rules: Rule[] = [];
   let start = 0;
   let title: string | undefined;
@@ -101,7 +91,7 @@ function readRules(text: string[], file: string, context?: AdapterContext, offse
       examples: [],
       ...(until ? { until } : {}),
     };
-    context?.locate(rule, { file, line: start, column: 1 });
+    context.locate(rule, { file, line: start, column: 1 });
     rules.push(rule);
     title = undefined;
     body = [];

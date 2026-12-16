@@ -1,17 +1,48 @@
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
+import path from "node:path";
 
 import { parseSync, Visitor, type Comment, type Program } from "oxc-parser";
 
-import type { Adapter, AdapterContext, Location } from "./model.ts";
+import type { PluginContext, Location } from "./model.ts";
 
-export function fileAdapter<T>(file: string, read: Adapter<T>): Adapter<T> {
-  return Object.assign(read, { files: [file] });
+export interface FileOptions {
+  include: readonly string[];
+}
+
+export function matches(root: string, { include }: FileOptions): string[] {
+  if (!include.length) throw new Error("Expected at least one pattern in include.");
+  const files = new Set<string>();
+  for (const pattern of include) {
+    const matches = globSync(pattern, { cwd: root, exclude: ["**/node_modules/**"] });
+    if (!matches.length) throw new Error(`No files matched "${pattern}".`);
+    for (const file of matches) files.add(path.resolve(root, file));
+  }
+  return [...files].sort();
 }
 
 /** A TSDoc comment's prose, as paragraphs, and its tags by name. */
 export interface Doc {
   description?: string;
   tags: Map<string, string>;
+}
+
+export function declarationType(doc: Doc | undefined, context: PluginContext, location: Location) {
+  const type = doc?.tags.get("spex");
+  if (type === "term" || type === "capability" || type === "limit") return type;
+  if (type !== undefined) {
+    context.report({
+      code: "spex/unknown-type",
+      message: `Unknown @spex declaration type "${type}".`,
+      location,
+    });
+  } else if (doc && [...doc.tags.keys()].some((tag) => tag.startsWith("spex"))) {
+    context.report({
+      code: "spex/missing-type",
+      message: "Expected an @spex declaration before its metadata.",
+      location,
+    });
+  }
+  return undefined;
 }
 
 const tags = {
@@ -23,21 +54,31 @@ const tags = {
 
 export function spexTags(
   doc: Doc | undefined,
-  context: AdapterContext | undefined,
+  context: PluginContext,
   location: Location,
-  kind: "term" | "capability" | "rule" | "example",
+  kind: "term" | "capability" | "limit" | "rule" | "example",
 ) {
   const fields: Partial<Record<(typeof tags)[keyof typeof tags], string>> = {};
   if (!doc) return fields;
   for (const [tag, value] of doc.tags) {
     if (!tag.startsWith("spex")) continue;
+    if (tag === "spex") {
+      if (kind === "rule" || kind === "example")
+        context.report({
+          code: "spex/unexpected-tag",
+          message: `Unexpected @spex on ${kind}.`,
+          location,
+        });
+      continue;
+    }
     if (!Object.hasOwn(tags, tag)) {
-      context?.report({ code: "spex/unknown-tag", message: `Unknown tag @${tag}.`, location });
+      context.report({ code: "spex/unknown-tag", message: `Unknown tag @${tag}.`, location });
       continue;
     }
     const field = tags[tag as keyof typeof tags];
-    if (field !== "key" && kind !== (field === "until" ? "rule" : "term")) {
-      context?.report({
+    const allowed = field === "until" ? kind === "limit" : field === "key" || kind === "term";
+    if (!allowed) {
+      context.report({
         code: "spex/unexpected-tag",
         message: `Unexpected @${tag} on ${kind}.`,
         location,
@@ -108,7 +149,10 @@ function parseDoc(comment: Comment): Doc {
     const match = /^@(\S+)\s*(.*)$/u.exec(line);
     if (match) {
       tag = match[1] ?? "";
-      tags.set(tag, match[2] ?? "");
+      tags.set(
+        tag,
+        tag === "spex" && tags.has(tag) ? `${tags.get(tag)} and ${match[2]}` : (match[2] ?? ""),
+      );
     } else if (tag === undefined) {
       prose.push(line);
     } else if (line !== "") {
