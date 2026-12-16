@@ -64,7 +64,7 @@ try {
         });
       });
       /**
-       * @spex limit
+       * @spex outOfScope
        * @spexKey print-only
        * @spexUntil Digital lending launches.
        */
@@ -84,7 +84,7 @@ try {
         ],
       },
     ],
-    limits: [
+    outOfScope: [
       {
         name: "only printed books are available",
         key: "print-only",

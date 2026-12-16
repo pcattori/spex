@@ -65,7 +65,7 @@ describe("Borrow a book", () => {
 
 /**
  * The catalog lists digital books, but readers can't borrow them.
- * @spex limit
+ * @spex outOfScope
  * @spexUntil Digital lending launches.
  */
 it("Digital loans are rejected", rejectDigitalLoan);
@@ -75,14 +75,14 @@ it("Digital loans are rejected", rejectDigitalLoan);
 | ------------------ | -------------- | ----------------------------------------------------------------------- |
 | `@spex term`       | `terms`        | A named exported type, interface or individual `const` schema.          |
 | `@spex capability` | `capabilities` | A suite named for a caller's goal. Its children are rules.              |
-| `@spex limit`      | `limits`       | A test or suite specifying what happens when something isn't supported. |
+| `@spex outOfScope` | `outOfScope`   | A test or suite specifying what happens when something isn't supported. |
 
-**Nesting supplies the rest.** A rule or limit can be a single test
+**Nesting supplies the rest.** A rule or exclusion can be a single test
 or a suite whose tests are examples. Each `test.each` row is a separate rule
 or example. Don't annotate inferred children with `@spex`. Unrelated tests
 outside annotated suites don't appear in the spec.
 
-Use `.todo` for pending behavior. On a limit, `it.todo("Digital loans
+Use `.todo` for pending behavior. On an exclusion, `it.todo("Digital loans
 are rejected")` means the rejection isn't built yet, not that digital lending
 is planned. `@spexUntil` is optional.
 
@@ -90,7 +90,7 @@ is planned. `@spexUntil` is optional.
 | ------------ | -------------------------------------- | ------------------------------------------ |
 | `@spexName`  | Term                                   | Override the name derived from the export. |
 | `@spexAvoid` | Term                                   | List competing names to avoid.             |
-| `@spexUntil` | Limit                                  | State when the limit can be lifted.        |
+| `@spexUntil` | Exclusion                              | State when the exclusion can be lifted.    |
 | `@spexKey`   | Any item, including rules and examples | Match the item across renames.             |
 
 ## Print and check a spec
@@ -100,7 +100,7 @@ looking for the config elsewhere.
 
 ```sh
 pnpm exec spex                                      # JSON
-pnpm exec spex -s capabilities -s limits --format md
+pnpm exec spex -s capabilities -s outOfScope --format md
 pnpm exec spex check
 pnpm exec spex check --section terms
 ```
@@ -122,7 +122,7 @@ For hand-written specs, import `markdown` as the default export from
 `@pcattori/spex/markdown`. Add `markdown("spec/glossary.md", "terms")` to
 `plugins` to read a glossary. Each call reads one section. Use bold term names for
 the glossary, `##` headings for capabilities and bold bullets for rules
-and limits. Indented prose becomes the rule description.
+and exclusions. Indented prose becomes the rule description.
 
 A custom `Plugin` provides `sections` and `read(root, context, selected)`.
 Return a spec containing the selected sections. Use `context.report` for

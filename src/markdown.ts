@@ -125,7 +125,7 @@ export function render(spec: Spec): string {
     }
   }
   if (spec.capabilities) {
-    out.push("# Behavior", "");
+    out.push("# Capabilities", "");
     for (const capability of spec.capabilities) {
       out.push(`## ${capitalize(capability.name)}`, "");
       if (capability.description) {
@@ -134,8 +134,8 @@ export function render(spec: Spec): string {
       out.push(...capability.rules.flatMap(renderRule));
     }
   }
-  if (spec.limits) {
-    out.push("# Limits", "", ...spec.limits.flatMap(renderRule));
+  if (spec.outOfScope) {
+    out.push("# Out of scope", "", ...spec.outOfScope.flatMap(renderRule));
   }
   return out.join("\n");
 }

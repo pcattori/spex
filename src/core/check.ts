@@ -78,13 +78,13 @@ function checkItems(spec: Spec, locations?: Locations): Diagnostic[] {
     }
   }
   function rules(items: Rule[], parent = "") {
-    names(items, parent ? "rule" : "limit", parent);
+    names(items, parent ? "rule" : "exclusion", parent);
     for (const rule of items) {
       if (parent && rule.until !== undefined) {
         report(
           rule,
           "spex/unexpected-until",
-          `Only limits can have an until condition: "${rule.name}"${parent}.`,
+          `Only out-of-scope items can have an until condition: "${rule.name}"${parent}.`,
         );
       }
       names(rule.examples, "example", ` in "${rule.name}"${parent}`);
@@ -103,7 +103,7 @@ function checkItems(spec: Spec, locations?: Locations): Diagnostic[] {
     }
     rules(capability.rules, ` in "${capability.name}"`);
   }
-  rules(spec.limits ?? []);
+  rules(spec.outOfScope ?? []);
   return diagnostics;
 }
 

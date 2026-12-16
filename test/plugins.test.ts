@@ -25,7 +25,7 @@ test("collection returns only diagnostics when any section fails", async () => {
           }),
         },
         {
-          sections: ["limits"],
+          sections: ["outOfScope"],
           read: () => {
             throw new Error("Unavailable");
           },
@@ -106,7 +106,7 @@ test("Markdown joins wrapped lines but preserves rule paragraphs", async () => {
   const root = fixture(
     "capabilities.md",
     md`
-      # Behavior
+      # Capabilities
 
       ## Borrow a book
 
@@ -135,7 +135,7 @@ test("Markdown joins wrapped lines but preserves rule paragraphs", async () => {
 
 test("Markdown renders example names verbatim as nested bullets", () => {
   const output = render({
-    limits: [
+    outOfScope: [
       {
         name: "only printed books are available",
         description: "The catalog still lists digital formats.",
@@ -145,7 +145,7 @@ test("Markdown renders example names verbatim as nested bullets", () => {
     ],
   });
   expect(output.trimEnd()).toBe(md`
-    # Limits
+    # Out of scope
 
     - **Only printed books are available.**
 
@@ -159,11 +159,11 @@ test("Markdown renders example names verbatim as nested bullets", () => {
   `);
 });
 
-test("Markdown reads the condition that lifts a limit", async () => {
+test("Markdown reads the condition for reconsidering an exclusion", async () => {
   const root = fixture(
-    "limits.md",
+    "outOfScope.md",
     md`
-      # Limits
+      # Out of scope
 
       - **Only printed books are available.**
 
@@ -171,8 +171,8 @@ test("Markdown reads the condition that lifts a limit", async () => {
     `,
   );
 
-  const spec = await collect({ plugins: [markdown("limits.md", "limits")] }, root);
-  expect(Result.getOrThrow(spec).limits).toEqual([
+  const spec = await collect({ plugins: [markdown("outOfScope.md", "outOfScope")] }, root);
+  expect(Result.getOrThrow(spec).outOfScope).toEqual([
     {
       name: "Only printed books are available",
       until: "Digital lending launches.",

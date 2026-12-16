@@ -28,7 +28,7 @@ export interface Doc {
 
 export function declarationType(doc: Doc | undefined, context: PluginContext, location: Location) {
   const type = doc?.tags.get("spex");
-  if (type === "term" || type === "capability" || type === "limit") return type;
+  if (type === "term" || type === "capability" || type === "outOfScope") return type;
   if (type !== undefined) {
     context.report({
       code: "spex/unknown-type",
@@ -56,7 +56,7 @@ export function spexTags(
   doc: Doc | undefined,
   context: PluginContext,
   location: Location,
-  kind: "term" | "capability" | "limit" | "rule" | "example",
+  kind: "term" | "capability" | "outOfScope" | "rule" | "example",
 ) {
   const fields: Partial<Record<(typeof tags)[keyof typeof tags], string>> = {};
   if (!doc) return fields;
@@ -76,7 +76,7 @@ export function spexTags(
       continue;
     }
     const field = tags[tag as keyof typeof tags];
-    const allowed = field === "until" ? kind === "limit" : field === "key" || kind === "term";
+    const allowed = field === "until" ? kind === "outOfScope" : field === "key" || kind === "term";
     if (!allowed) {
       context.report({
         code: "spex/unexpected-tag",

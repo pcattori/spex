@@ -31,7 +31,7 @@ export const Spec = Schema.Struct({
     Schema.optionalKey,
     Schema.mutableKey,
   ),
-  limits: Schema.Array(Rule).pipe(Schema.mutable, Schema.optionalKey, Schema.mutableKey),
+  outOfScope: Schema.Array(Rule).pipe(Schema.mutable, Schema.optionalKey, Schema.mutableKey),
 });
 
 export type Spec = typeof Spec.Type;

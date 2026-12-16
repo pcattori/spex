@@ -29,7 +29,7 @@ test("finds the nearest config and runs only the selected plugins", () => {
   const root = project(ts`
     export default { plugins: [
       { sections: ["terms"], read: () => ({ terms: [{ name: "Book", definition: "A work in the catalog." }] }) },
-      { sections: ["limits"], read: () => { throw new Error("not selected"); } },
+      { sections: ["outOfScope"], read: () => { throw new Error("not selected"); } },
     ] };
   `);
   const nested = path.join(root, "nested");
@@ -44,16 +44,16 @@ test("finds the nearest config and runs only the selected plugins", () => {
 test("repeated section flags read a shared plugin once in section order", () => {
   const root = project(ts`
     let calls = 0;
-    export default { plugins: [{ sections: ["limits", "terms"], read: () => ({
+    export default { plugins: [{ sections: ["outOfScope", "terms"], read: () => ({
       terms: [{ name: "Book", definition: "A work." }],
-      limits: [{ name: "Limit " + ++calls, examples: [] }],
+      outOfScope: [{ name: "Exclusion " + ++calls, examples: [] }],
     }) }] };
   `);
-  const result = spex(root, "-s", "limits", "--section", "terms", "--section", "limits");
+  const result = spex(root, "-s", "outOfScope", "--section", "terms", "--section", "outOfScope");
   expect(result.status, result.stderr).toBe(0);
   const spec = JSON.parse(result.stdout);
-  expect(Object.keys(spec)).toEqual(["terms", "limits"]);
-  expect(spec.limits).toEqual([{ name: "Limit 1", examples: [] }]);
+  expect(Object.keys(spec)).toEqual(["terms", "outOfScope"]);
+  expect(spec.outOfScope).toEqual([{ name: "Exclusion 1", examples: [] }]);
 });
 
 function annotatedProject() {
@@ -86,7 +86,7 @@ function annotatedProject() {
     describe("Borrow", () => {
       test("Requires a card", () => { throw new Error("not run"); });
     });
-    /** @spex limit */
+    /** @spex outOfScope */
     test.todo("No digital loans");
   `,
   );
@@ -103,7 +103,7 @@ test("plugins merge across files and validate together", () => {
     /** A person who borrows books.
      * @spex term */
     export type Reader = { name: string };
-    /** @spex limit */
+    /** @spex outOfScope */
     test("No renewals", () => {});
   `,
   );
@@ -115,18 +115,18 @@ test("plugins merge across files and validate together", () => {
       { name: "Reader", definition: "A person who borrows books." },
     ],
     capabilities: [{ name: "Borrow", rules: [{ name: "Requires a card", examples: [] }] }],
-    limits: [
+    outOfScope: [
       { name: "No digital loans", examples: [], todo: true },
       { name: "No renewals", examples: [] },
     ],
   });
   const md = spex(root, "--format", "md");
-  expect(md.stdout.match(/^# .+$/gm)).toEqual(["# Glossary", "# Behavior", "# Limits"]);
+  expect(md.stdout.match(/^# .+$/gm)).toEqual(["# Glossary", "# Capabilities", "# Out of scope"]);
   writeFileSync(
     another,
     ts`
     import {test} from "vitest";
-    /** @spex limit */
+    /** @spex outOfScope */
     test.todo("No digital loans");
   `,
   );
@@ -145,11 +145,11 @@ test("check rejects unknown, conflicting and nested declaration types", () => {
     /** @spex polcy */
     test.todo("Typo");
     /** @spex capability
-     * @spex limit */
+     * @spex outOfScope */
     test.todo("Ambiguous");
     /** @spex capability */
     describe("Borrow", () => {
-      /** @spex limit */
+      /** @spex outOfScope */
       test.todo("Nested");
     });
   `,
@@ -157,15 +157,15 @@ test("check rejects unknown, conflicting and nested declaration types", () => {
   const result = spex(root, "check");
   expect(result.status).toBe(1);
   expect(result.stderr).toMatch(/books.test.ts:3:.*polcy/);
-  expect(result.stderr).toMatch(/books.test.ts:6:.*capability.*limit/);
+  expect(result.stderr).toMatch(/books.test.ts:6:.*capability.*outOfScope/);
   expect(result.stderr).toMatch(/books.test.ts:10:.*spex\/unexpected-tag/);
 });
 
 test.each([
   { args: ["--format", "html"], message: "Unknown format" },
   { args: ["--section", "rules"], message: "Unknown section" },
-  { args: ["-s", "terms,limits"], message: "Unknown section" },
-  { args: ["-s", "limits"], message: "no plugin for limits" },
+  { args: ["-s", "terms,outOfScope"], message: "Unknown section" },
+  { args: ["-s", "outOfScope"], message: "no plugin for outOfScope" },
   { args: ["terms"], message: "--section" },
   { args: ["check", "terms"], message: "--section" },
   { args: ["diff", "base.json", "terms"], message: "--section" },
@@ -196,7 +196,7 @@ test("diagnostics use the invocation directory, not the config directory", () =>
   const root = project(ts`
     import typescript from "${pathToFileURL(path.resolve("src/typescript.ts")).href}";
     export default { plugins: [typescript({ include: ["domain.ts"] }), {
-      sections: ["limits"], read: () => ({ limits: [{ name: "", examples: [] }] })
+      sections: ["outOfScope"], read: () => ({ outOfScope: [{ name: "", examples: [] }] })
     }] };
   `);
   const nested = path.join(root, "nested");
@@ -271,7 +271,7 @@ test("plugin failures don't hide diagnostics from other sections", () => {
     export default { plugins: [
       markdown("glossary.md", "terms"),
       markdown("capabilities.md", "capabilities"),
-      { sections: ["limits"], read: async () => { throw new Error("Cannot read limits"); } },
+      { sections: ["outOfScope"], read: async () => { throw new Error("Cannot read outOfScope"); } },
     ] };
   `);
   writeFileSync(path.join(root, "glossary.md"), "# Glossary\n\n**Book**:");
@@ -281,7 +281,7 @@ test("plugin failures don't hide diagnostics from other sections", () => {
   );
   const result = spex(root, "check");
   expect(result.status).toBe(1);
-  expect(result.stderr).toContain("Cannot read limits");
+  expect(result.stderr).toContain("Cannot read outOfScope");
   expect(result.stderr).toMatch(/glossary.md:3:1.*spex\/missing-definition/);
   expect(result.stderr).toMatch(/capabilities.md:5:1.*spex\/duplicate-name/);
 });
@@ -337,9 +337,9 @@ test("diff reports each invalid baseline field separately with its path", () => 
 test("check validates selected sections and scopes duplicates to siblings", () => {
   const root = project(ts`
     const rule = { name: "Available", key: "availability", examples: [{ name: "Today" }] };
-    export default { plugins: [{ sections: ["capabilities", "limits"], read: () => ({
+    export default { plugins: [{ sections: ["capabilities", "outOfScope"], read: () => ({
       capabilities: ["Buy", "Borrow"].map(name => ({ name, rules: [rule] })),
-      limits: [{ name: " ", examples: [{ name: "x" }, { name: "x" }] }],
+      outOfScope: [{ name: " ", examples: [{ name: "x" }, { name: "x" }] }],
     }) }] };
   `);
   expect(spex(root, "check", "-s", "capabilities")).toMatchObject({
@@ -609,9 +609,9 @@ test("Markdown diff groups sibling changes even across an intervening edit", () 
 
 test("diff identifies edits by path, including removed optional fields, without repeating parents", () => {
   const root = project(ts`
-    export default { plugins: [{ sections: ["terms", "limits"], read: () => ({
+    export default { plugins: [{ sections: ["terms", "outOfScope"], read: () => ({
       terms: [{name: "Book", definition: "A published work."}],
-      limits: [{name: "Print only", examples: [{name: "No ebooks"}], until: "Next year"}],
+      outOfScope: [{name: "Print only", examples: [{name: "No ebooks"}], until: "Next year"}],
     }) }] };
   `);
   const removed = {
@@ -623,7 +623,7 @@ test("diff identifies edits by path, including removed optional fields, without 
     JSON.stringify({
       terms: [{ name: "Book", definition: "A work.", avoid: "Item" }],
       capabilities: [removed],
-      limits: [
+      outOfScope: [
         { name: "Print only", examples: [{ name: "No ebooks", todo: true }], until: "Next week" },
       ],
     }),
@@ -640,13 +640,13 @@ test("diff identifies edits by path, including removed optional fields, without 
     { kind: "removed", path: ["capabilities", "Borrow"], before: removed },
     {
       kind: "modified",
-      path: ["limits", "Print only"],
+      path: ["outOfScope", "Print only"],
       before: { until: "Next week" },
       after: { until: "Next year" },
     },
     {
       kind: "modified",
-      path: ["limits", "Print only", "examples", "No ebooks"],
+      path: ["outOfScope", "Print only", "examples", "No ebooks"],
       before: { todo: true },
       after: {},
     },
@@ -717,12 +717,15 @@ test.each([
   ['{"terms":false}', "terms"],
   ['{"term":[]}', "term"],
   ['{"terms":[{"name":"Book","definition":""}]}', "spex/missing-definition"],
-  ['{"limits":[{"name":"One","key":" ","examples":[]}]}', "spex/empty-key"],
+  ['{"outOfScope":[{"name":"One","key":" ","examples":[]}]}', "spex/empty-key"],
   [
-    '{"limits":[{"name":"One","key":"x","examples":[]},{"name":"Two","key":"x","examples":[]}]}',
+    '{"outOfScope":[{"name":"One","key":"x","examples":[]},{"name":"Two","key":"x","examples":[]}]}',
     "spex/duplicate-key",
   ],
-  ['{"limits":[{"name":"One","examples":[]},{"name":"One","examples":[]}]}', "spex/duplicate-name"],
+  [
+    '{"outOfScope":[{"name":"One","examples":[]},{"name":"One","examples":[]}]}',
+    "spex/duplicate-name",
+  ],
 ])("diff rejects an invalid baseline: %s", (text, problem) => {
   const root = project("export default { plugins: [] };");
   writeFileSync(path.join(root, "base.json"), text);
