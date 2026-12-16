@@ -50,43 +50,46 @@ then each tag on its own line. For example, in `src/domain.ts`:
 export type Book = { title: string };
 ```
 
-In `test/spex.test.ts`, use ordinary Vitest suites and tests:
+In `test/spex.test.ts`, use ordinary Vitest suites and tests. Vitest's `it`
+works too, but prefer `test`: `it` invites names that continue “it …”, while
+spec names should read on their own.
 
 ```ts
-import { describe, it } from "vitest";
+import { describe, test } from "vitest";
 
 import { checkDuration, checkPrivacy, rejectDigitalLoan } from "./checks";
 
 /** @spex capability */
 describe("Borrow a book", () => {
-  it("A loan lasts two weeks", checkDuration);
-  it.todo("A loan can be renewed once");
+  test("A loan lasts two weeks", checkDuration);
+  test.todo("A loan can be renewed once");
 });
 
-/** @spex policy */
-it("Receipts never show a reader's address", checkPrivacy);
+/** @spex rule */
+test("Receipts never show a reader's address", checkPrivacy);
 
 /**
  * The catalog lists digital books, but readers can't borrow them.
  * @spex outOfScope
  * @spexUntil Digital lending launches.
  */
-it("Digital loans are rejected", rejectDigitalLoan);
+test("Digital loans are rejected", rejectDigitalLoan);
 ```
 
 | Declaration        | Section        | What to annotate                                                        |
 | ------------------ | -------------- | ----------------------------------------------------------------------- |
 | `@spex term`       | `terms`        | A named exported type, interface or individual `const` schema.          |
-| `@spex policy`     | `policies`     | A test or suite stating a guarantee across capabilities.                |
+| `@spex rule`       | `rules`        | A test or suite stating a rule that applies across capabilities.        |
 | `@spex capability` | `capabilities` | A suite named for a caller's goal. Its children are rules.              |
 | `@spex outOfScope` | `outOfScope`   | A test or suite specifying what happens when something isn't supported. |
 
-**Nesting supplies the rest.** A rule, policy or exclusion can be a single test
-or a suite whose tests are examples. Each `test.each` row is a separate rule
+**Nesting supplies the rest.** A rule or exclusion can be a single test or a
+suite whose tests are examples. A capability's rules are inferred, so annotate
+only top-level rules with `@spex rule`. Each `test.each` row is a separate rule
 or example. Don't annotate inferred children with `@spex`. Unrelated tests
 outside annotated suites don't appear in the spec.
 
-Use `.todo` for pending behavior. On an exclusion, `it.todo("Digital loans
+Use `.todo` for pending behavior. On an exclusion, `test.todo("Digital loans
 are rejected")` means the rejection isn't built yet, not that digital lending
 is planned. `@spexUntil` is optional.
 
@@ -104,7 +107,7 @@ looking for the config elsewhere.
 
 ```sh
 pnpm exec spex                                      # JSON
-pnpm exec spex -s policies -s capabilities --format md
+pnpm exec spex -s rules -s capabilities --format md
 pnpm exec spex check
 pnpm exec spex check --section terms
 ```
@@ -160,8 +163,8 @@ it doesn't tell you whether behavior changed or tests passed.
 For hand-written specs, import `markdown` as the default export from
 `@pcattori/spex/markdown`. Add `markdown("spec/glossary.md", "terms")` to
 `plugins` to read a glossary. Each call reads one section. Use bold term names for
-the glossary, `##` headings for capabilities and bold bullets for rules,
-policies and exclusions. Indented prose becomes the rule description.
+the glossary, `##` headings for capabilities and bold bullets for rules and
+exclusions. Indented prose becomes the rule description.
 
 A custom `Plugin` provides `sections` and `read(root, context, selected)`.
 Return a spec containing the selected sections. Use `context.report` for
@@ -194,7 +197,7 @@ the same `@spexKey` in both revisions:
 
 ```ts
 /** @spexKey loan-duration */
-it("A loan lasts three weeks", checkLoanDuration);
+test("A loan lasts three weeks", checkLoanDuration);
 ```
 
 If the baseline said “A loan lasts two weeks”, `--format md` shows:

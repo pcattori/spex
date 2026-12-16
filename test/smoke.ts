@@ -64,7 +64,7 @@ try {
           test.todo("can be renewed");
         });
       });
-      /** @spex policy */
+      /** @spex rule */
       test("all loans require a card", () => {});
       /**
        * @spex outOfScope
@@ -76,7 +76,7 @@ try {
   );
   assert.deepEqual(JSON.parse(spex()), {
     terms,
-    policies: [{ name: "all loans require a card", examples: [] }],
+    rules: [{ name: "all loans require a card", examples: [] }],
     capabilities: [
       {
         name: "Borrow a book",

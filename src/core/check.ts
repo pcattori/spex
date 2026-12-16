@@ -96,7 +96,7 @@ function checkItems(spec: Spec, locations?: Locations): Diagnostic[] {
       report(term, "spex/missing-definition", `Missing definition for term "${term.name}".`);
     }
   }
-  rules(spec.policies ?? [], "policy");
+  rules(spec.rules ?? [], "rule");
   names(spec.capabilities ?? [], "capability");
   for (const capability of spec.capabilities ?? []) {
     if (!capability.rules.length) {
