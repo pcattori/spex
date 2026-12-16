@@ -1,11 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { hash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import dedent from "dedent";
 import { expect, onTestFinished, test } from "vitest";
+
+import type { Files } from "../src/core/model.ts";
 
 const ts = dedent;
 const diff = dedent;
@@ -96,6 +99,63 @@ function annotatedProject() {
   );
   return root;
 }
+
+function files(root: string, ...args: string[]): Files {
+  const result = spex(root, "files", ...args);
+  expect(result.status, result.stderr).toBe(0);
+  return JSON.parse(result.stdout);
+}
+
+test.fails("files indexes only annotated declarations in file and source order", () => {
+  const root = annotatedProject();
+  const index = files(path.join(root, "src"));
+  expect(Object.keys(index)).toEqual(["books.test.ts", "src/book.ts"]);
+  expect(index).toMatchObject({
+    "books.test.ts": [
+      { type: "capability", name: "Borrow", line: 4 },
+      { type: "outOfScope", name: "No digital loans", line: 8 },
+      { type: "policy", name: "Redact personal data", line: 10 },
+    ],
+    "src/book.ts": [{ type: "term", name: "Library Book", line: 4 }],
+  });
+  expect(files(process.cwd(), "--root", root, "-s", "policies")).toEqual({
+    "books.test.ts": [index["books.test.ts"]?.[2]],
+  });
+  expect(spex(root, "files", "-s", "terms", "--format", "md").stdout).toContain(
+    "4: term — Library Book",
+  );
+});
+
+test.fails("hashes cover just the annotated statement, independently of the rendered spec", () => {
+  const root = annotatedProject();
+  const tests = path.join(root, "books.test.ts");
+  const domain = path.join(root, "src/book.ts");
+  const original = readFileSync(tests, "utf8");
+  const book = readFileSync(domain, "utf8");
+  const before = files(root);
+  const baseline = spex(root);
+  expect(baseline.status, baseline.stderr).toBe(0);
+  writeFileSync(path.join(root, "base.json"), baseline.stdout);
+  expect(before["src/book.ts"]?.[0]?.hash).toBe(
+    hash("sha256", "export type Book = { title: string };"),
+  );
+  expect(before["books.test.ts"]?.[1]?.hash).toBe(hash("sha256", 'test.todo("No digital loans");'));
+
+  writeFileSync(tests, `\n${original.replace("internal", "unrelated")}`);
+  const moved = files(root);
+  expect(moved["books.test.ts"]?.[0]?.line).toBe(5);
+  expect(moved["books.test.ts"]?.map((item) => item.hash)).toEqual(
+    before["books.test.ts"]?.map((item) => item.hash),
+  );
+
+  writeFileSync(tests, original.replace("not run", "different assertion"));
+  writeFileSync(domain, book.replace("title: string", "title: number"));
+  const after = files(root);
+  expect(after["books.test.ts"]?.[0]?.hash).not.toBe(before["books.test.ts"]?.[0]?.hash);
+  expect(after["books.test.ts"]?.slice(1)).toEqual(before["books.test.ts"]?.slice(1));
+  expect(after["src/book.ts"]?.[0]?.hash).not.toBe(before["src/book.ts"]?.[0]?.hash);
+  expect(JSON.parse(spex(root, "diff", "base.json").stdout)).toEqual([]);
+});
 
 test("plugins merge across files, validate together, and diff policies independently", () => {
   const root = annotatedProject();

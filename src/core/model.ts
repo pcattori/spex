@@ -42,6 +42,13 @@ export type Rule = typeof Rule.Type;
 export type Capability = typeof Capability.Type;
 
 export type Section = keyof Spec;
+export interface Declaration {
+  type: "term" | "capability" | "policy" | "outOfScope";
+  name: string;
+  line: number;
+  hash: string;
+}
+export type Files = Record<string, Declaration[]>;
 
 type Read = (
   root: string,
