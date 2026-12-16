@@ -694,6 +694,37 @@ test("files lists an .each rule once, by its @spexName", () => {
   });
 });
 
+test.fails("check rejects unnamed and misplaced .each declarations", () => {
+  const root = vitestProject(ts`
+    import { describe, test } from "vitest";
+    /** @spex capability */
+    describe("Borrow", () => {
+      test.each(["print"])("reject a third %s book", () => {});
+      describe("A card is required", () => {
+        /** @spexName Misplaced */
+        test.each(["print"])("reject a %s loan", () => {});
+      });
+    });
+    /** @spex rule */
+    test.each(["address"])("omit the reader's %s", () => {});
+    /**
+     * @spex capability
+     * @spexName Renew
+     */
+    test.each(["print"])("renew a %s book", () => {});
+    /** @spexName Untyped */
+    test.each(["one", "two"])("row %s", () => {});
+  `);
+  const result = spex(root, "check");
+  expect(result.status).toBe(1);
+  expect(result.stderr).toMatch(/books.test.ts:4:\d+.*vitest\/unnamed-each/);
+  expect(result.stderr).toMatch(/books.test.ts:7:\d+.*@spexName on example.*spex\/unexpected-tag/);
+  expect(result.stderr).toMatch(/books.test.ts:11:\d+.*vitest\/unnamed-each/);
+  expect(result.stderr).toMatch(/books.test.ts:16:\d+.*vitest\/unexpected-test/);
+  // Reported once for the call, not for each row.
+  expect(result.stderr.match(/spex\/missing-type/g)).toHaveLength(1);
+});
+
 test("diff sees no change when a rule suite of one .each flattens into the call", () => {
   const before = vitestProject(ts`
     import { describe, test } from "vitest";
