@@ -91,7 +91,7 @@ function annotatedProject() {
     });
     /** @spex outOfScope */
     test.todo("No digital loans");
-    /** @spex policy */
+    /** @spex rule */
     describe("Redact personal data", () => {
       test.todo("phone number");
     });
@@ -114,11 +114,11 @@ test("files indexes only annotated declarations in file and source order", () =>
     "books.test.ts": [
       { type: "capability", name: "Borrow", line: 4 },
       { type: "outOfScope", name: "No digital loans", line: 8 },
-      { type: "policy", name: "Redact personal data", line: 10 },
+      { type: "rule", name: "Redact personal data", line: 10 },
     ],
     "src/book.ts": [{ type: "term", name: "Library Book", line: 4 }],
   });
-  expect(files(process.cwd(), "--root", root, "-s", "policies")).toEqual({
+  expect(files(process.cwd(), "--root", root, "-s", "rules")).toEqual({
     "books.test.ts": [index["books.test.ts"]?.[2]],
   });
   expect(spex(root, "files", "-s", "terms", "--format", "md").stdout).toContain(
@@ -157,7 +157,7 @@ test("hashes cover just the annotated statement, independently of the rendered s
   expect(JSON.parse(spex(root, "diff", "base.json").stdout)).toEqual([]);
 });
 
-test("plugins merge across files, validate together, and diff policies independently", () => {
+test("plugins merge across files, validate together, and diff top-level rules independently", () => {
   const root = annotatedProject();
   const another = path.join(root, "src/more.test.ts");
   writeFileSync(
@@ -167,7 +167,7 @@ test("plugins merge across files, validate together, and diff policies independe
     /** A person who borrows books.
      * @spex term */
     export type Reader = { name: string };
-    /** @spex policy */
+    /** @spex rule */
     test("Log requests", () => {});
   `,
   );
@@ -178,7 +178,7 @@ test("plugins merge across files, validate together, and diff policies independe
       { name: "Library Book", definition: "A book 📖." },
       { name: "Reader", definition: "A person who borrows books." },
     ],
-    policies: [
+    rules: [
       { name: "Redact personal data", examples: [{ name: "phone number", todo: true }] },
       { name: "Log requests", examples: [] },
     ],
@@ -188,20 +188,20 @@ test("plugins merge across files, validate together, and diff policies independe
   const md = spex(root, "--format", "md");
   expect(md.stdout.match(/^# .+$/gm)).toEqual([
     "# Glossary",
-    "# Policies",
+    "# Rules",
     "# Capabilities",
     "# Out of scope",
   ]);
   writeFileSync(path.join(root, "base.json"), "{}");
-  expect(JSON.parse(spex(root, "diff", "base.json", "-s", "policies").stdout)).toMatchObject([
-    { kind: "added", path: ["policies", "Redact personal data"] },
-    { kind: "added", path: ["policies", "Log requests"] },
+  expect(JSON.parse(spex(root, "diff", "base.json", "-s", "rules").stdout)).toMatchObject([
+    { kind: "added", path: ["rules", "Redact personal data"] },
+    { kind: "added", path: ["rules", "Log requests"] },
   ]);
   writeFileSync(
     another,
     ts`
     import {test} from "vitest";
-    /** @spex policy */
+    /** @spex rule */
     test.todo("Redact personal data");
   `,
   );
@@ -217,22 +217,22 @@ test("check rejects unknown, conflicting and nested declaration types", () => {
     path.join(root, "books.test.ts"),
     ts`
     import { describe, test } from "vitest";
-    /** @spex polcy */
+    /** @spex rules */
     test.todo("Typo");
-    /** @spex policy
+    /** @spex rule
      * @spex outOfScope */
     test.todo("Ambiguous");
     /** @spex capability */
     describe("Borrow", () => {
-      /** @spex policy */
+      /** @spex rule */
       test.todo("Nested");
     });
   `,
   );
   const result = spex(root, "check");
   expect(result.status).toBe(1);
-  expect(result.stderr).toMatch(/books.test.ts:3:.*polcy/);
-  expect(result.stderr).toMatch(/books.test.ts:6:.*policy.*outOfScope/);
+  expect(result.stderr).toMatch(/books.test.ts:3:.*"rules"/);
+  expect(result.stderr).toMatch(/books.test.ts:6:.*rule.*outOfScope/);
   expect(result.stderr).toMatch(
     /books.test.ts:10:.*@spex on capability rule.*spex\/unexpected-tag/,
   );
@@ -240,7 +240,7 @@ test("check rejects unknown, conflicting and nested declaration types", () => {
 
 test.each([
   { args: ["--format", "html"], message: "Unknown format" },
-  { args: ["--section", "rules"], message: "Unknown section" },
+  { args: ["--section", "policies"], message: "Unknown section" },
   { args: ["-s", "terms,outOfScope"], message: "Unknown section" },
   { args: ["-s", "outOfScope"], message: "no plugin for outOfScope" },
   { args: ["terms"], message: "--section" },

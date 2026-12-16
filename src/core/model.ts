@@ -26,7 +26,7 @@ const Capability = Schema.Struct({
 
 export const Spec = Schema.Struct({
   terms: Schema.Array(Term).pipe(Schema.mutable, Schema.optionalKey, Schema.mutableKey),
-  policies: Schema.Array(Rule).pipe(Schema.mutable, Schema.optionalKey, Schema.mutableKey),
+  rules: Schema.Array(Rule).pipe(Schema.mutable, Schema.optionalKey, Schema.mutableKey),
   capabilities: Schema.Array(Capability).pipe(
     Schema.mutable,
     Schema.optionalKey,
@@ -43,7 +43,7 @@ export type Capability = typeof Capability.Type;
 
 export type Section = keyof Spec;
 export interface Declaration {
-  type: "term" | "capability" | "policy" | "outOfScope";
+  type: "term" | "rule" | "capability" | "outOfScope";
   name: string;
   line: number;
   hash: string;

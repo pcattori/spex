@@ -50,7 +50,7 @@ export function diff(baseline: Spec, current: Spec): Change[] {
   }
 
   compare(["terms"], baseline.terms, current.terms);
-  compare(["policies"], baseline.policies, current.policies);
+  compare(["rules"], baseline.rules, current.rules);
   compare(["capabilities"], baseline.capabilities, current.capabilities);
   compare(["outOfScope"], baseline.outOfScope, current.outOfScope);
   return changes;

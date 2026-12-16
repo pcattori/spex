@@ -63,7 +63,7 @@ describe("Borrow a book", () => {
   it.todo("A loan can be renewed once");
 });
 
-/** @spex policy */
+/** @spex rule */
 it("Receipts never show a reader's address", checkPrivacy);
 
 /**
@@ -77,12 +77,13 @@ it("Digital loans are rejected", rejectDigitalLoan);
 | Declaration        | Section        | What to annotate                                                        |
 | ------------------ | -------------- | ----------------------------------------------------------------------- |
 | `@spex term`       | `terms`        | A named exported type, interface or individual `const` schema.          |
-| `@spex policy`     | `policies`     | A test or suite stating a guarantee across capabilities.                |
+| `@spex rule`       | `rules`        | A test or suite stating a rule that applies across capabilities.        |
 | `@spex capability` | `capabilities` | A suite named for a caller's goal. Its children are rules.              |
 | `@spex outOfScope` | `outOfScope`   | A test or suite specifying what happens when something isn't supported. |
 
-**Nesting supplies the rest.** A rule, policy or exclusion can be a single test
-or a suite whose tests are examples. Each `test.each` row is a separate rule
+**Nesting supplies the rest.** A rule or exclusion can be a single test or a
+suite whose tests are examples. A capability's rules are inferred, so annotate
+only top-level rules with `@spex rule`. Each `test.each` row is a separate rule
 or example. Don't annotate inferred children with `@spex`. Unrelated tests
 outside annotated suites don't appear in the spec.
 
@@ -104,7 +105,7 @@ looking for the config elsewhere.
 
 ```sh
 pnpm exec spex                                      # JSON
-pnpm exec spex -s policies -s capabilities --format md
+pnpm exec spex -s rules -s capabilities --format md
 pnpm exec spex check
 pnpm exec spex check --section terms
 ```
@@ -160,8 +161,8 @@ it doesn't tell you whether behavior changed or tests passed.
 For hand-written specs, import `markdown` as the default export from
 `@pcattori/spex/markdown`. Add `markdown("spec/glossary.md", "terms")` to
 `plugins` to read a glossary. Each call reads one section. Use bold term names for
-the glossary, `##` headings for capabilities and bold bullets for rules,
-policies and exclusions. Indented prose becomes the rule description.
+the glossary, `##` headings for capabilities and bold bullets for rules and
+exclusions. Indented prose becomes the rule description.
 
 A custom `Plugin` provides `sections` and `read(root, context, selected)`.
 Return a spec containing the selected sections. Use `context.report` for

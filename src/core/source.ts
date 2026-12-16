@@ -30,7 +30,7 @@ export interface Doc {
 
 export function declarationType(doc: Doc | undefined, context: PluginContext, location: Location) {
   const type = doc?.tags.get("spex");
-  if (type === "term" || type === "policy" || type === "capability" || type === "outOfScope")
+  if (type === "term" || type === "rule" || type === "capability" || type === "outOfScope")
     return type;
   if (type !== undefined) {
     context.report({
