@@ -106,7 +106,7 @@ function files(root: string, ...args: string[]): Files {
   return JSON.parse(result.stdout);
 }
 
-test.fails("files indexes only annotated declarations in file and source order", () => {
+test("files indexes only annotated declarations in file and source order", () => {
   const root = annotatedProject();
   const index = files(path.join(root, "src"));
   expect(Object.keys(index)).toEqual(["books.test.ts", "src/book.ts"]);
@@ -126,7 +126,7 @@ test.fails("files indexes only annotated declarations in file and source order",
   );
 });
 
-test.fails("hashes cover just the annotated statement, independently of the rendered spec", () => {
+test("hashes cover just the annotated statement, independently of the rendered spec", () => {
   const root = annotatedProject();
   const tests = path.join(root, "books.test.ts");
   const domain = path.join(root, "src/book.ts");
@@ -205,7 +205,7 @@ test("plugins merge across files, validate together, and diff policies independe
     test.todo("Redact personal data");
   `,
   );
-  const invalid = spex(root, "check");
+  const invalid = spex(root, "files");
   expect(invalid.status).toBe(1);
   expect(invalid.stdout).toBe("");
   expect(invalid.stderr).toMatch(/more.test.ts:3:.*spex\/duplicate-name/);
@@ -243,6 +243,8 @@ test.each([
   { args: ["-s", "outOfScope"], message: "no plugin for outOfScope" },
   { args: ["terms"], message: "--section" },
   { args: ["check", "terms"], message: "--section" },
+  { args: ["files", "terms"], message: "--section" },
+  { args: ["files", "-s", "outOfScope"], message: "no plugin for outOfScope" },
   { args: ["diff", "base.json", "terms"], message: "--section" },
 ])("rejects unsupported or unconfigured requests: $args", ({ args, message }) => {
   const result = spex(project("export default { plugins: [] };"), ...args);

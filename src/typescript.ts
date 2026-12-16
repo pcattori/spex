@@ -15,7 +15,7 @@ function readTerms(file: string, context: PluginContext): Term[] {
   const byIdentifier = new Map<string, Term>();
   for (const node of source.program.body) {
     if (node.type === "ExpressionStatement") continue;
-    const doc = source.docAt(node.start);
+    const doc = source.docAt(node);
     if (!doc) continue;
     const location = source.locationAt(node.start);
     const type = declarationType(doc, context, location);
@@ -70,6 +70,7 @@ function readTerms(file: string, context: PluginContext): Term[] {
       ...spexTags(doc, context, location, "term"),
     };
     context.locate(term, location);
+    context.declare?.(file, { type, name: term.name, line: location.line, hash: doc.hash() });
     byIdentifier.set(identifier.name, term);
   }
   return [...byIdentifier.values()];

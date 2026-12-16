@@ -112,12 +112,14 @@ export async function collect(
   config: Config,
   root: string,
   selected: readonly Section[] = Struct.keys(Spec.fields),
+  declare?: PluginContext["declare"],
 ): Promise<CheckedSpec> {
   const locations: Locations = new WeakMap();
   const issues: Diagnostic[] = [];
   const context: PluginContext = {
     report: (diagnostic) => issues.push(diagnostic),
     locate: (item, location) => locations.set(item, location),
+    ...(declare && { declare }),
   };
   const parts: Spec[] = [];
   for (const plugin of config.plugins) {

@@ -44,6 +44,7 @@ try {
     `,
   );
   const terms = [{ name: "Book", definition: "A work in the catalog." }];
+  assert.deepEqual(Object.keys(JSON.parse(spex("files", "-s", "terms"))), ["domain.ts"]);
   assert.deepEqual(JSON.parse(spex("--section", "terms")), { terms });
 
   execFileSync("pnpm", ["add", "-D", `vitest@${manifest.devDependencies.vitest}`], {

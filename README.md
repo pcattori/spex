@@ -120,6 +120,41 @@ type. Use `.todo` instead of skipping spec tests. Unknown or misplaced spex
 tags fail validation. `check` is silent on success. Errors go to stderr with a
 diagnostic code and a source location when available. Invalid specs exit with 1.
 
+## Find declarations and review source changes
+
+```sh
+pnpm exec spex files
+pnpm exec spex files -s terms
+pnpm exec spex files -s capabilities -s outOfScope --format md
+```
+
+`files` runs the selected plugins and groups annotated declarations by
+package-relative path, then line number. The second command prints:
+
+```json
+{
+  "src/domain.ts": [
+    {
+      "type": "term",
+      "name": "Book",
+      "line": 5,
+      "hash": "fb62be7fe3994ce2c849fa94a35f19728b98ddeb338859a4db3e2015e53ab10f"
+    }
+  ]
+}
+```
+
+**Compare hashes, not line numbers.** In CI, save `spex files` on both
+revisions. Match entries by `type` and `name` to spot edits even when a
+declaration moves. Use `--format md` for a navigation list without hashes.
+
+The SHA-256 hash covers the exact source of the annotated statement, including
+inline assertions, nested tests, comments and formatting inside it. It excludes
+the leading TSDoc, surrounding code, imports and helper definitions outside
+the statement. For a schema with an inferred type, annotate the schema to
+track changes to its fields. A changed hash flags source edits for review;
+it doesn't tell you whether behavior changed or tests passed.
+
 ## Other plugins
 
 For hand-written specs, import `markdown` as the default export from
@@ -130,7 +165,9 @@ policies and exclusions. Indented prose becomes the rule description.
 
 A custom `Plugin` provides `sections` and `read(root, context, selected)`.
 Return a spec containing the selected sections. Use `context.report` for
-diagnostics and `context.locate` for source locations.
+diagnostics and `context.locate` for source locations. Only plugins that call
+`context.declare?.(file, declaration)` contribute entries to `spex files`.
+Markdown has no annotated declarations.
 
 ## Compare specs
 

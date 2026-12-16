@@ -73,6 +73,7 @@ export type Config = typeof Config.Type;
 export interface PluginContext {
   report: (diagnostic: Diagnostic) => void;
   locate: (item: object, location: Location) => void;
+  declare?: (file: string, declaration: Declaration) => void;
 }
 
 export interface Diagnostic {

@@ -1,9 +1,10 @@
+import { hash } from "node:crypto";
 import { globSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { parseSync, Visitor, type Comment, type Program } from "oxc-parser";
 
-import type { PluginContext, Location } from "./model.ts";
+import type { PluginContext, Declaration, Location } from "./model.ts";
 
 export interface FileOptions {
   include: readonly string[];
@@ -24,6 +25,7 @@ export function matches(root: string, { include }: FileOptions): string[] {
 export interface Doc {
   description?: string;
   tags: Map<string, string>;
+  hash: () => string;
 }
 
 export function declarationType(doc: Doc | undefined, context: PluginContext, location: Location) {
@@ -57,7 +59,7 @@ export function spexTags(
   doc: Doc | undefined,
   context: PluginContext,
   location: Location,
-  kind: "term" | "capability" | "policy" | "outOfScope" | "rule" | "example",
+  kind: Declaration["type"] | "rule" | "example",
 ) {
   const fields: Partial<Record<(typeof tags)[keyof typeof tags], string>> = {};
   if (!doc) return fields;
@@ -91,17 +93,15 @@ export function spexTags(
   return fields;
 }
 
-/** A parsed TypeScript file whose nodes can be looked up with their TSDoc. */
-export interface Source {
+type Span = { start: number; end: number };
+interface ParsedSource {
   program: Program;
   locationAt: (offset: number) => Location;
-  /** The TSDoc directly above the node starting at `offset`. */
-  docAt: (offset: number) => Doc | undefined;
-  /** The start of the innermost statement around a 1-based line and column. */
-  statementAt: (line: number, column: number) => number | undefined;
+  docAt: (node: Span) => Doc | undefined;
+  statementAt: (line: number, column: number) => Span | undefined;
 }
 
-export function parse(file: string): Source {
+export function parse(file: string): ParsedSource {
   const text = readFileSync(file, "utf8");
   const { program, comments, errors } = parseSync(file, text);
   if (errors.length > 0) {
@@ -110,7 +110,7 @@ export function parse(file: string): Source {
   const docs = comments.filter(
     (comment) => comment.type === "Block" && comment.value.startsWith("*"),
   );
-  const statements: { start: number; end: number }[] = [];
+  const statements: Span[] = [];
   // Visited in source order, so each statement comes after the ones around it.
   new Visitor({
     ExpressionStatement({ start, end }) {
@@ -125,20 +125,20 @@ export function parse(file: string): Source {
       const index = lineStarts.findLastIndex((start) => start <= offset);
       return { file, line: index + 1, column: offset - (lineStarts[index] ?? 0) + 1 };
     },
-    docAt(offset) {
-      const comment = docs.findLast((candidate) => candidate.end <= offset);
-      return comment && text.slice(comment.end, offset).trim() === ""
-        ? parseDoc(comment)
+    docAt({ start, end }) {
+      const comment = docs.findLast((candidate) => candidate.end <= start);
+      return comment && text.slice(comment.end, start).trim() === ""
+        ? { ...parseDoc(comment), hash: () => hash("sha256", text.slice(start, end)) }
         : undefined;
     },
     statementAt(line, column) {
       const offset = (lineStarts[line - 1] ?? 0) + column - 1;
-      return statements.findLast(({ start, end }) => start <= offset && offset < end)?.start;
+      return statements.findLast(({ start, end }) => start <= offset && offset < end);
     },
   };
 }
 
-function parseDoc(comment: Comment): Doc {
+function parseDoc(comment: Comment): Omit<Doc, "hash"> {
   const lines = comment.value
     .slice(1)
     .split("\n")

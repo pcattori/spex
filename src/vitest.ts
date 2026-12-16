@@ -57,7 +57,7 @@ function readDeclaration(
   selected: readonly Section[],
 ) {
   const type = declarationType(node.doc, context, node.location);
-  if (!type) {
+  if (!type || !node.doc) {
     for (const child of node.children ?? []) readDeclaration(child, spec, context, selected);
     return;
   }
@@ -92,6 +92,12 @@ function readDeclaration(
     if (!selected.includes(section)) return;
     (spec[section] ??= []).push(rule(node, context, type));
   }
+  context.declare?.(node.location.file, {
+    type,
+    name: node.name,
+    line: node.location.line,
+    hash: node.doc.hash(),
+  });
 }
 
 /**
